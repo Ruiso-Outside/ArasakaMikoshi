@@ -124,7 +124,7 @@ DEFAULT_SETTINGS = {
     "workspaces": [],
     "agent_confirm_commands": True,
     "agent_confirm_writes": False,
-    "agent_max_steps": 40,
+    "agent_max_steps": 150,
     # midia
     "whisper_model": "",
     "whisper_language": "auto",

@@ -390,7 +390,7 @@
             <label class="check"><input type="checkbox" name="agent_confirm_writes"> Pedir confirmação antes de criar ou alterar arquivos</label>
             <label class="check" title="Precisa do REA instalado em Modelos → Runtime. O Codex usa o REA pelo terminal com a saída limitada, sem gastar contexto."><input type="checkbox" name="rea_codex"> 🔬 Usar o REA (engenharia reversa) quando estiver instalado</label>
           </div>
-          <label>Máximo de passos por pedido <input name="agent_max_steps" type="number" min="1" max="200" class="input"></label>
+          <label title="Cada passo é uma chamada ao modelo (pensar e usar ferramentas). Ao atingir o limite, o Codex para e oferece ▶ Continuar.">Máximo de passos por pedido <input name="agent_max_steps" type="number" min="1" max="2000" class="input"></label>
         </div></div>
         </section>
         <section class="set-pane" data-set-pane="mcp">

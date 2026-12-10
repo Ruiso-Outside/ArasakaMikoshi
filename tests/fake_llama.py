@@ -1,6 +1,9 @@
 """llama-server falso para os testes: chat (eco dos parametros), tool calling do Codex/MCP, resumo e embeddings."""
 import hashlib
 import json
+import os
+import select
+import socket
 import math
 import re
 import sys
@@ -39,6 +42,8 @@ def plan(req, msgs):
     """Decide a proxima chamada de ferramenta (ou None para a resposta final)."""
     names = [t["function"]["name"] for t in req.get("tools") or []]
     n_tools = sum(1 for m in msgs if m["role"] == "tool")
+    if "tarefa longa" in last_user(msgs) and "list_files" in names:  # nunca termina antes de 7 consultas
+        return ("list_files", {"path": "."}) if n_tools < 7 else None
     if "search_knowledge" in names:  # roteiro com base de conhecimento: consulta a base e responde
         return ("search_knowledge", {"query": "receita de bolo de chocolate"}) if n_tools == 0 else None
     echo = next((n for n in names if n.endswith("__echo")), None)
@@ -53,6 +58,18 @@ def plan(req, msgs):
     if names and n_tools == 0:  # cliente externo (API local) oferecendo uma ferramenta qualquer
         return (names[0], {"cidade": "Recife"})
     return None
+
+
+def last_user(msgs):
+    c = next((m.get("content") for m in reversed(msgs) if m["role"] == "user"), "")
+    return (c if isinstance(c, str) else json.dumps(c)).lower()
+
+
+def log(obj):
+    """FAKE_LLAMA_LOG: registra os pedidos (para os testes conferirem o que o motor recebeu)."""
+    if os.environ.get("FAKE_LLAMA_LOG"):
+        with open(os.environ["FAKE_LLAMA_LOG"], "a", encoding="utf-8") as f:
+            f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
 class H(BaseHTTPRequestHandler):
@@ -110,6 +127,15 @@ class H(BaseHTTPRequestHandler):
                 tc = {"id": "c0", "type": "function", "function": {"name": req["tools"][0]["function"]["name"], "arguments": '{"cidade": "Recife"}'}}
                 return self.send({"choices": [{"message": {"content": "", "tool_calls": [tc]}, "finish_reason": "tool_calls"}]})
             return self.send({"choices": [{"message": {"content": text}, "finish_reason": "stop"}], "timings": {"predicted_n": 5}})
+        log({"event": "request", "messages": msgs})
+        if "prefill lento" in last_user(msgs):
+            # como o llama-server lendo um prompt enorme: nada (nem os cabecalhos) ate terminar; desiste se o cliente fechar
+            for _ in range(240):
+                r, _, _ = select.select([self.connection], [], [], 0.25)
+                if r and not self.connection.recv(1, socket.MSG_PEEK):
+                    log({"event": "cancelled"})
+                    return
+            log({"event": "prefill_done"})
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

@@ -3,8 +3,10 @@
 Metodos da classe Handler (server.py), que herda deste mixin. Os nomes do server aparecem como
 S.<nome>: o modulo e consultado na hora da chamada.
 """
+import http.client
 import json
 import re
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,8 +31,12 @@ class ChatRoutes:
         self.wfile.write(b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n")
         self.wfile.flush()
 
-    def engine_call(self, payload, stream):
+    def engine_call(self, payload, stream, on_sock=None):
+        """on_sock(socket): recebe a conexao com o motor ANTES de ele responder (o llama-server so manda os cabecalhos
+        depois de ler o prompt inteiro). Quem chama pode fechar o socket para o motor desistir do pedido."""
         port = getattr(self, "engine_port", S.ENGINE_PORT)
+        if on_sock:
+            return self._engine_call_tracked(port, payload, on_sock)
         req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
                                      data=json.dumps(payload).encode("utf-8"), headers=S.ENGINE_HEADERS)
         try:
@@ -44,6 +50,28 @@ class ChatRoutes:
             raise RuntimeError(msg) from None
         except (urllib.error.URLError, OSError) as e:
             raise RuntimeError(f"Motor nao respondeu: {e}") from None
+
+    @staticmethod
+    def _engine_call_tracked(port, payload, on_sock):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3600)
+        try:
+            conn.connect()
+            on_sock(conn.sock)
+            conn.request("POST", "/v1/chat/completions", body=json.dumps(payload).encode("utf-8"), headers=S.ENGINE_HEADERS)
+            resp = conn.getresponse()
+        except (OSError, http.client.HTTPException) as e:
+            conn.close()
+            raise RuntimeError(f"Motor nao respondeu: {e}") from None
+        if resp.status >= 400:
+            msg = resp.read().decode("utf-8", "replace")
+            conn.close()
+            try:
+                msg = json.loads(msg)["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                pass
+            raise RuntimeError(msg)
+        resp.conn_ = conn  # fechado junto com a resposta (AgentRun fecha ao terminar o passo)
+        return resp
 
     def make_query(self, messages):
         """Pede ao proprio modelo uma consulta curta para o buscador."""
@@ -184,25 +212,60 @@ class ChatRoutes:
         sampling = {k: b[k] for k in ("temperature", "top_p", "top_k", "min_p", "repeat_penalty") if k in b}
         if int(b.get("max_tokens") or 0) > 0:
             sampling["max_tokens"] = int(b["max_tokens"])
-        history = S.build_history(b.get("messages", []), S.ENGINE_PROC.modalities, agent_mode=True,
-                                  budget=promptcache.budget(S.ENGINE_PROC.n_ctx))
+        msgs = b.get("messages", [])
+        chat_id = b.get("chat_id", "") if S.ID_RE.match(b.get("chat_id", "")) else "sem-conversa"
+        # depois de uma tarefa longa, o historico salvo e enorme: reconstrui-lo mudaria o comeco do prompt e o motor
+        # releria tudo (minutos). Se a conversa e a mesma da ultima execucao, continua das mensagens que o motor ja tem.
+        reuse, tail = agent.LAST_RUNS.match(chat_id, msgs), None
+        if reuse:
+            tail = S.build_history(reuse["tail"], S.ENGINE_PROC.modalities, agent_mode=True)
+            history = reuse["messages"] + tail
+        else:
+            history = S.build_history(msgs, S.ENGINE_PROC.modalities, agent_mode=True,
+                                      budget=promptcache.budget(S.ENGINE_PROC.n_ctx))
         s["_n_ctx"] = S.ENGINE_PROC.n_ctx
         image_fn = self.image_for_agent if (media.find_exe("sd", media.SD_EXE)
                                             and media.preset_installed(s.get("image_preset") or "z-image-turbo")) else None
         s["_reply_rule"] = S.reply_rule(s)
         S.apply_model_sampling(sampling, S.ENGINE_PROC.model)
-        chat_id = b.get("chat_id", "") if S.ID_RE.match(b.get("chat_id", "")) else "sem-conversa"
         ckpt = S.CHECKPOINTS / chat_id / uuid.uuid4().hex[:10]
         kb_fn, kb_name = self.codex_kb(b.get("kb", ""))
-        run = agent.AgentRun(lambda payload: self.engine_call(payload, True), self.sse_safe, s, image_fn if ws else None,
-                             ckpt, mcp_ids, self.save_tool_image, kb_fn, kb_name)
+        run = agent.AgentRun(lambda payload, on_sock=None: self.engine_call(payload, True, on_sock), self.sse_safe, s,
+                             image_fn if ws else None, ckpt, mcp_ids, self.save_tool_image, kb_fn, kb_name)
+        if reuse:
+            run.per_token_hint = reuse.get("per_token")
+        resume = bool(b.get("resume"))
+        prev_len = len((msgs[-1].get("trace") or [])) if resume and msgs and msgs[-1].get("role") == "assistant" else 0
+        err, timings = None, None
+        agent.AgentRun.register(chat_id, run)
         try:
-            trace, timings = run.run(ws, history, b.get("chat_id", ""), sampling)
-            run.send({"agent": {"type": "trace", "trace": trace}})
-            if timings:
-                S.add_stats(timings)
+            _, timings = run.run(ws, history, b.get("chat_id", ""), sampling, prebuilt=reuse is not None, fresh_tail=len(tail or []))
         except (RuntimeError, agent.ToolError) as e:
-            run.send({"error": {"message": str(e)}})
+            err = str(e)
+        except Exception as e:  # erro inesperado: avisa a interface em vez de deixar a conversa sem resposta
+            traceback.print_exc()
+            err = f"Erro interno do Codex: {type(e).__name__}: {e}"
+        finally:
+            agent.AgentRun.unregister(chat_id, run)
+            # o que ja foi feito sempre volta para a conversa (com pares chamada/resultado completos), mesmo com erro,
+            # limite de passos ou cancelamento: a proxima mensagem parte de um historico valido
+            trace = agent.close_trace(run.trace)
+            if run.messages:
+                agent.LAST_RUNS.save(chat_id, run.id, prev_len + len(trace), agent.close_trace(run.messages[1:]),
+                                     getattr(getattr(run, "fit", None), "per_token", None))
+            run.send({"agent": {"type": "trace", "trace": trace, "run_id": run.id, "append": resume,
+                                "stopped": run.stop_reason or ("error" if err else None)}})
+        if timings:
+            S.add_stats(timings)
+        if err:
+            run.send({"error": {"message": err}})
+
+    def agent_reset(self, b):
+        """Destrava o Codex: cancela as execucoes em andamento (e o pedido no motor) e esquece o estado guardado."""
+        chat_id = b.get("chat_id") or None
+        n = agent.AgentRun.cancel_all(chat_id)
+        agent.LAST_RUNS.forget(chat_id)
+        return self.send_json({"ok": True, "cancelled": n})
 
     def codex_kb(self, kid):
         """Funcao de busca na base de conhecimento para o Codex (ferramenta search_knowledge)."""

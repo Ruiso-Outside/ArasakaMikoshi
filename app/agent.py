@@ -5,10 +5,12 @@ O modelo usa "tool calling" (llama-server com --jinja). Cada ferramenta valida
 o caminho; comandos e exclusoes pedem confirmacao do usuario pela interface.
 """
 import difflib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -27,6 +29,8 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "bu
              "target", "bin", "obj", ".gradle", ".cache"}
 MAX_READ_CHARS = 60_000
 MAX_OUTPUT = 12_000
+DEFAULT_MAX_STEPS = 150  # passos (chamadas ao modelo) por pedido; o usuario muda em Configuracoes > Codex
+MAX_STEPS_LIMIT = 2000
 
 
 class ToolError(Exception):
@@ -460,6 +464,85 @@ def diff_checkpoint(folder, max_lines=600):
 
 # ---------------------------------------------------------------- loop do agente
 
+def max_steps_of(settings):
+    try:
+        n = int(settings.get("agent_max_steps") or DEFAULT_MAX_STEPS)
+    except (TypeError, ValueError):
+        n = DEFAULT_MAX_STEPS
+    return max(1, min(n, MAX_STEPS_LIMIT))
+
+
+def close_trace(msgs):
+    """Copia das mensagens em que toda chamada de ferramenta tem resultado. Uma execucao interrompida (cancelada,
+    com erro) podia deixar uma chamada sem resposta; muitos modelos recusam ou se perdem com um historico assim."""
+    out, i, msgs = [], 0, list(msgs or [])
+    while i < len(msgs):
+        m = msgs[i]
+        out.append(m)
+        i += 1
+        calls = m.get("tool_calls") if m.get("role") == "assistant" else None
+        if not calls:
+            continue
+        seen = set()
+        while i < len(msgs) and msgs[i].get("role") == "tool":
+            seen.add(msgs[i].get("tool_call_id"))
+            out.append(msgs[i])
+            i += 1
+        for tc in calls:
+            if tc.get("id") not in seen:
+                out.append({"role": "tool", "tool_call_id": tc.get("id"),
+                            "content": "(interrompido antes de terminar; rode de novo se ainda precisar)"})
+    return out
+
+
+class LastRuns:
+    """As mensagens que o motor recebeu na ultima execucao do Codex de cada conversa (so na memoria).
+
+    Reconstruir o historico de uma tarefa longa a partir do que a interface salvou muda o comeco do prompt (o que foi
+    encurtado para caber no contexto e diferente) e o motor relia centenas de milhares de tokens: minutos parado em
+    "pensando..." a cada mensagem, parecendo travado. Continuando destas mensagens, o motor reaproveita o cache."""
+    MAX = 4
+
+    def __init__(self):
+        self.items = {}
+        self.lock = threading.Lock()
+
+    def save(self, chat_id, run_id, trace_len, messages, per_token=None):
+        with self.lock:
+            self.items.pop(chat_id, None)
+            self.items[chat_id] = {"id": run_id, "trace_len": trace_len, "messages": messages, "per_token": per_token}
+            while len(self.items) > self.MAX:
+                self.items.pop(next(iter(self.items)))
+
+    def forget(self, chat_id=None):
+        with self.lock:
+            if chat_id:
+                self.items.pop(chat_id, None)
+            else:
+                self.items.clear()
+
+    def match(self, chat_id, msgs):
+        """{"messages", "tail"} se `msgs` (da interface) termina na ultima resposta do Codex guardada, seguida so
+        de mensagens novas do usuario; senao None."""
+        with self.lock:
+            e = self.items.get(chat_id)
+        if not e or not msgs:
+            return None
+        idx = next((i for i in range(len(msgs) - 1, -1, -1) if msgs[i].get("role") == "assistant"), None)
+        if idx is None:
+            return None
+        last = msgs[idx]
+        if last.get("run_id") != e["id"] or len(last.get("trace") or []) != e["trace_len"]:
+            return None
+        tail = msgs[idx + 1:]
+        if any(m.get("role") != "user" for m in tail):
+            return None
+        return {"messages": list(e["messages"]), "tail": tail, "per_token": e.get("per_token")}
+
+
+LAST_RUNS = LastRuns()
+
+
 def wait_approval(call_id, send_event, ping, pending):
     """Pede confirmacao pela interface e espera (ate 10 min). Retorna o dict da resposta ou None se desconectou."""
     ev = threading.Event()
@@ -481,6 +564,8 @@ class AgentRun:
 
     PENDING = {}  # id -> {"event": Event, "answer": dict}
     SESSION_AUTO = {}  # chat_id -> {"commands": bool, "files": bool}
+    ACTIVE = {}  # chat_id -> set de execucoes em andamento (para destravar/cancelar)
+    _active_lock = threading.Lock()
 
     def __init__(self, engine_call, emit, settings, image_fn=None, checkpoint_dir=None, mcp_ids=(), save_image=None,
                  kb_fn=None, kb_name=""):
@@ -490,11 +575,77 @@ class AgentRun:
         self.kb_fn, self.kb_name = kb_fn, kb_name
         self.ckpt = None
         self.alive = True
+        self.id = uuid.uuid4().hex[:12]
+        self.trace, self.messages = [], []  # o que esta resposta acrescentou / tudo o que o motor recebeu
+        self.stop_reason = None  # "limit" | "cancel"
+        self._sock = None  # conexao com o motor no passo atual
+        self._wlock = threading.RLock()  # o vigia manda pings de outra thread
+        self._last_out = time.time()
+        self._waiting = None  # id da confirmacao esperada
+        self.per_token_hint = None  # caracteres por token aprendidos na execucao anterior (a conta do contexto nao muda)
 
     def send(self, obj):
-        if self.alive:
-            self.alive = self.emit(obj)
+        with self._wlock:
+            if self.alive:
+                self.alive = self.emit(obj)
+                self._last_out = time.time()
         return self.alive
+
+    # -- cancelar / destravar
+    @classmethod
+    def register(cls, chat_id, run):
+        with cls._active_lock:
+            cls.ACTIVE.setdefault(chat_id, set()).add(run)
+
+    @classmethod
+    def unregister(cls, chat_id, run):
+        with cls._active_lock:
+            runs = cls.ACTIVE.get(chat_id)
+            if runs:
+                runs.discard(run)
+                if not runs:
+                    cls.ACTIVE.pop(chat_id, None)
+
+    @classmethod
+    def cancel_all(cls, chat_id=None):
+        with cls._active_lock:
+            runs = [r for k, rs in cls.ACTIVE.items() if chat_id in (None, k) for r in rs]
+        for r in runs:
+            r.cancel()
+        return len(runs)
+
+    def cancel(self):
+        """Para esta execucao: o motor desiste do pedido (a conexao fecha) e uma confirmacao pendente e negada."""
+        self.stop_reason = self.stop_reason or "cancel"
+        self.alive = False
+        self._kill_sock()
+        p = self.PENDING.get(self._waiting) if self._waiting else None
+        if p:
+            p["answer"] = {"ok": False}
+            p["event"].set()
+
+    def _track(self, sock):
+        self._sock = sock
+        if not self.alive:
+            self._kill_sock()
+
+    def _kill_sock(self):
+        s = self._sock
+        if s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)  # desbloqueia a leitura e o llama-server cancela o pedido
+            except OSError:
+                pass
+
+    def _watch(self, stop):
+        """Enquanto o motor le o prompt (pode levar minutos), nada chega ao cliente: sem isto um clique em Parar nao era
+        percebido e o pedido continuava ocupando o motor, atrasando os seguintes."""
+        while not stop.wait(2.0):
+            if time.time() - self._last_out >= 2.0:
+                self.send_ping()
+            if not self.alive:
+                self._kill_sock()
+                return
 
     # -- confirmacao
     def needs_approval(self, name, chat_id):
@@ -511,9 +662,11 @@ class AgentRun:
         return False
 
     def ask(self, call_id, name, args, chat_id):
+        self._waiting = call_id
         ans = wait_approval(call_id, lambda: self.send({"agent": {"type": "approval", "id": call_id, "name": name, "args": args}}),
                             self.send_ping, self.PENDING)
-        if ans is None:
+        self._waiting = None
+        if ans is None or not self.alive:
             return False
         if ans.get("ok") and ans.get("always"):
             kind = ("mcp:" + self.mcp_map[name][0].cfg["id"]) if name in self.mcp_map else \
@@ -522,8 +675,10 @@ class AgentRun:
         return bool(ans.get("ok"))
 
     def send_ping(self):
-        if self.alive:
-            self.alive = self.emit(None)  # comentario SSE, so para detectar desconexao
+        with self._wlock:
+            if self.alive:
+                self.alive = self.emit(None)  # comentario SSE, so para detectar desconexao
+                self._last_out = time.time()
         return self.alive
 
     @classmethod
@@ -580,17 +735,19 @@ class AgentRun:
         raise ToolError(f"Ferramenta desconhecida: {name}")
 
     # -- loop
-    def run(self, workspace, history, chat_id, sampling):
+    def run(self, workspace, history, chat_id, sampling, prebuilt=False, fresh_tail=0):
+        """prebuilt: `history` sao as mensagens que o motor ja recebeu na execucao anterior (LAST_RUNS) + as
+        `fresh_tail` ultimas, novas; vao como estao para o motor reaproveitar o cache."""
         ws = Workspace(workspace) if workspace else None
         if self.checkpoint_dir and ws:
             self.ckpt = Checkpoint(self.checkpoint_dir, ws.root)
         try:
-            return self._run(ws, history, chat_id, sampling)
+            return self._run(ws, history, chat_id, sampling, prebuilt, fresh_tail)
         finally:
             if self.ckpt and self.ckpt.entries:
                 self.send({"agent": {"type": "checkpoint", "id": self.ckpt.dir.name, "changes": self.ckpt.summary()}})
 
-    def _run(self, ws, history, chat_id, sampling):
+    def _run(self, ws, history, chat_id, sampling, prebuilt=False, fresh_tail=0):
         tools = (TOOLS + ([IMAGE_TOOL] if self.image_fn else [])) if ws else []
         if self.kb_fn:
             tools.append(KB_TOOL)
@@ -612,10 +769,11 @@ class AgentRun:
         if not tools:
             raise ToolError("Sem ferramentas: escolha uma pasta de projeto ou conecte um servidor MCP.")
         # a documentacao dos servidores que a publicam (Construct): so os trechos ligados ao pedido
-        query = next((m.get("content") for m in reversed(history) if m.get("role") == "user"), "")
+        query = next((m.get("content") for m in reversed(history[len(history) - fresh_tail:] if prebuilt else history)
+                      if m.get("role") == "user"), "")
         if isinstance(query, list):
             query = " ".join(p.get("text", "") for p in query if isinstance(p, dict))
-        docs = mcpdocs.prompt_block(servers, str(query or ""), self.send_ping) if servers else ""
+        docs = mcpdocs.prompt_block(servers, str(query or ""), self.send_ping) if servers and (not prebuilt or fresh_tail) else ""
         if docs:
             self.send({"agent": {"type": "notice", "text": "📖 Documentação do Construct consultada para este pedido"}})
         sp = (system_prompt(ws.root, bool(self.image_fn)) if ws else system_prompt_mcp_only()) + \
@@ -624,48 +782,36 @@ class AgentRun:
              "antes de implementar e quando precisar de detalhes. Cite os trechos usados como [D1], [D2]." if self.kb_fn else "") + \
             ("\n" + self.s["_reply_rule"] if self.s.get("_reply_rule") else "")
         # a documentacao muda a cada pedido: no prompt do sistema (o comeco), ela fazia o motor reler a conversa inteira
-        turn = promptcache.prepend(history, docs.strip() + "\n\nPedido do usuario:\n") if docs else history
-        messages = [{"role": "system", "content": sp}] + promptcache.MEMORY.stabilize(history, turn, self.s.get("_n_ctx"))
-        trace, last_timings = [], None
+        if prebuilt:  # continua de onde o motor parou: o comeco fica identico
+            old, new = history[:len(history) - fresh_tail], history[len(history) - fresh_tail:]
+            turn = old + (promptcache.prepend(new, docs.strip() + "\n\nPedido do usuario:\n") if docs and new else new)
+            messages = [{"role": "system", "content": sp}] + turn
+        else:
+            turn = promptcache.prepend(history, docs.strip() + "\n\nPedido do usuario:\n") if docs else history
+            messages = [{"role": "system", "content": sp}] + promptcache.MEMORY.stabilize(history, turn, self.s.get("_n_ctx"))
+        self.messages = messages  # o Fit encurta nesta mesma lista: e o que o motor viu de verdade
+        trace, last_timings = self.trace, None
         self.fit = ctxfit.Fit(self.s.get("_n_ctx"), tools)
+        if self.per_token_hint:
+            self.fit.per_token = self.per_token_hint
         told = []
 
         def on_shrink():
             if not told:
                 told.append(1)
                 self.send({"agent": {"type": "notice", "text": "✂ Resultados antigos encurtados para a tarefa caber no contexto"}})
-        max_steps = max(1, min(int(self.s.get("agent_max_steps") or 40), 200))
+        max_steps = max_steps_of(self.s)
         for step in range(max_steps):
             payload = {"messages": messages, "tools": tools, "tool_choice": "auto", "stream": True,
                        "cache_prompt": True, "timings_per_token": True, "parallel_tool_calls": True, **sampling}
             content, calls = "", {}
-            with self.fit.call(self.engine_call, payload, on_shrink) as up:
-                for raw in iter(up.readline, b""):
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:") or line == "data: [DONE]":
-                        continue
-                    try:
-                        j = json.loads(line[5:])
-                    except ValueError:
-                        continue
-                    if j.get("timings"):
-                        last_timings = j["timings"]
-                        self.send({"timings": j["timings"]})
-                    ch = (j.get("choices") or [{}])[0]
-                    d = ch.get("delta") or {}
-                    if d.get("reasoning_content"):
-                        self.send({"agent": {"type": "reasoning", "delta": d["reasoning_content"]}})
-                    if d.get("content"):
-                        content += d["content"]
-                        self.send({"agent": {"type": "text", "delta": d["content"]}})
-                    for tc in d.get("tool_calls") or []:
-                        c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
-                        c["id"] = tc.get("id") or c["id"]
-                        fn = tc.get("function") or {}
-                        c["name"] += fn.get("name") or ""
-                        c["arguments"] += fn.get("arguments") or ""
-                    if not self.alive:
-                        return trace, last_timings
+            got = self._stream_step(payload, on_shrink)
+            if got is None:
+                self.stop_reason = self.stop_reason or "cancel"
+                return trace, last_timings
+            content, calls, timings = got
+            if timings:
+                last_timings = timings
             self.fit.learn(self.fit.sent, last_timings)
             tool_calls = []
             for i in sorted(calls):
@@ -692,12 +838,14 @@ class AgentRun:
                     result, ok = None, True
                 self.send({"agent": {"type": "tool_start", "id": tc["id"], "name": name, "args": _preview_args(args)}})
                 extra = {}
+                if result is None and not self.alive:  # cancelado: as chamadas que faltam nao rodam
+                    result, ok = "(cancelado pelo usuario antes de rodar)", False
                 if result is None:
                     if self.needs_approval(name, chat_id):
                         allowed = self.ask(tc["id"], name, _preview_args(args), chat_id)
                         if not self.alive:
-                            return trace, last_timings
-                        if not allowed:
+                            result, ok = "(cancelado pelo usuario antes de rodar)", False
+                        elif not allowed:
                             result, ok = "O usuario NEGOU esta acao. Nao tente de novo; siga sem ela ou pergunte o que ele prefere.", False
                     if result is None:
                         try:
@@ -710,16 +858,74 @@ class AgentRun:
                             result, ok = f"Erro: {e}", False
                         except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
                             result, ok = f"Erro: {type(e).__name__}: {e}", False
-                if not self.alive:
-                    return trace, last_timings
                 result = self.fit.cap(result)
                 tmsg = {"role": "tool", "tool_call_id": tc["id"], "content": result}
                 messages.append(tmsg)
-                trace.append(tmsg)
+                trace.append(tmsg)  # o resultado entra mesmo se o cliente saiu: o historico fica com os pares completos
                 self.send({"agent": {"type": "tool_end", "id": tc["id"], "ok": ok, "result": _trim_output(result)[:6000], **extra}})
+            if not self.alive:
+                self.stop_reason = self.stop_reason or "cancel"
+                return trace, last_timings
         else:
-            self.send({"agent": {"type": "text", "delta": f"\n\n_(Parei após {max_steps} passos. Peça para continuar se quiser.)_"}})
+            self.stop_reason = "limit"
+            self.send({"agent": {"type": "limit", "steps": max_steps}})
+            self.send({"agent": {"type": "notice", "text": f"⏸ Limite de {max_steps} passos atingido. Clique em ▶ Continuar "
+                                 "para retomar de onde parou (o limite fica em Configurações → Codex)."}})
         return trace, last_timings
+
+    def _stream_step(self, payload, on_shrink):
+        """Um passo: manda as mensagens ao motor e le a resposta. (content, calls, timings) ou None se cancelado."""
+        content, calls, timings, resp = "", {}, None, None
+        stop = threading.Event()
+        threading.Thread(target=self._watch, args=(stop,), daemon=True).start()
+
+        def call(p):
+            nonlocal resp
+            resp = self.engine_call(p, on_sock=self._track)
+            return resp
+        try:
+            with self.fit.call(call, payload, on_shrink) as up:
+                for raw in iter(up.readline, b""):
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:") or line == "data: [DONE]":
+                        continue
+                    try:
+                        j = json.loads(line[5:])
+                    except ValueError:
+                        continue
+                    if j.get("timings"):
+                        timings = j["timings"]
+                        self.send({"timings": j["timings"]})
+                    ch = (j.get("choices") or [{}])[0]
+                    d = ch.get("delta") or {}
+                    if d.get("reasoning_content"):
+                        self.send({"agent": {"type": "reasoning", "delta": d["reasoning_content"]}})
+                    if d.get("content"):
+                        content += d["content"]
+                        self.send({"agent": {"type": "text", "delta": d["content"]}})
+                    for tc in d.get("tool_calls") or []:
+                        c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                        c["id"] = tc.get("id") or c["id"]
+                        fn = tc.get("function") or {}
+                        c["name"] += fn.get("name") or ""
+                        c["arguments"] += fn.get("arguments") or ""
+                    if not self.alive:
+                        return None
+        except (OSError, ValueError, RuntimeError, http.client.HTTPException) as e:
+            if not self.alive:
+                return None  # cancelado: a conexao foi fechada de proposito
+            if isinstance(e, RuntimeError):
+                raise
+            raise RuntimeError(f"O motor parou de responder no meio da resposta: {e}") from None
+        finally:
+            stop.set()
+            self._sock = None
+            conn = getattr(resp, "conn_", None)
+            if conn is not None:
+                conn.close()
+        if not self.alive:
+            return None
+        return content, calls, timings
 
 
 def _preview_args(args):
@@ -733,13 +939,24 @@ def _preview_args(args):
     return out
 
 
+OLD_TRACE_LONG, OLD_TRACE_KEEP = 40, 20
+
+
 def compact_history(trace_msgs, keep_full):
     """Converte o trace salvo de respostas antigas, encurtando resultados longos de ferramentas."""
     out = []
+    trace_msgs = close_trace(trace_msgs)
+    # tarefa longa (centenas de passos): fora os ultimos resultados, so o comeco de cada um
+    n_tools = sum(1 for m in trace_msgs if m.get("role") == "tool")
+    recent_from = n_tools - OLD_TRACE_KEEP if not keep_full and n_tools > OLD_TRACE_LONG else 0
+    k = 0
     for m in trace_msgs:
         m = dict(m)
-        if m.get("role") == "tool" and not keep_full and len(m.get("content") or "") > 1500:
-            m["content"] = m["content"][:1500] + "\n... (resultado antigo encurtado)"
+        if m.get("role") == "tool":
+            k += 1
+            limit = 300 if k <= recent_from else 1500
+            if not keep_full and len(m.get("content") or "") > limit:
+                m["content"] = m["content"][:limit] + "\n... (resultado antigo encurtado)"
         if m.get("role") == "assistant" and m.get("tool_calls") and not keep_full:
             calls = []
             for tc in m["tool_calls"]:

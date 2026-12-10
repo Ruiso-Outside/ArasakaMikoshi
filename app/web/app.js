@@ -472,7 +472,10 @@ function codexMsgHTML(msg, idx, isLast, streaming) {
   if (msg.error) h += `<div class="err">${esc(msg.error)}</div>`;
   if (!streaming) h += checkpointHTML(msg);
   const ck = msg.checkpoint?.changes?.length ? `<button data-act="ck-diff">🔍 Ver alterações</button>${msg.checkpoint.undone ? "" : '<button data-act="ck-undo">↩ Desfazer alterações</button>'}` : "";
-  if (!streaming) h += `<div class="actions"><button data-act="copy">Copiar</button>${ck}${msg.workspace === "__mcp" ? "" : '<button data-act="open-ws">Abrir pasta</button>'}${isLast ? '<button data-act="regen">Refazer</button>' : ""}<button data-act="del">Excluir</button>${statsHTML(msg.stats)}</div>`;
+  // parou no limite de passos (ou com erro) no meio do trabalho: retoma de onde parou, sem repetir nada
+  const resumable = isLast && msg.trace?.length && (msg.stopped === "limit" || msg.stopped === "error" || msg.error) && msg.trace.at(-1).role === "tool";
+  const stuck = isLast && (msg.stopped || msg.error || !msg.content);
+  if (!streaming) h += `<div class="actions">${resumable ? `<button data-act="codex-continue" class="primary">${t("▶ Continuar")}</button>` : ""}<button data-act="copy">Copiar</button>${ck}${msg.workspace === "__mcp" ? "" : '<button data-act="open-ws">Abrir pasta</button>'}${isLast ? '<button data-act="regen">Refazer</button>' : ""}${stuck ? `<button data-act="codex-reset" title="${t("Cancela o que ainda estiver rodando no motor e limpa o estado do Codex desta conversa")}">${t("🔓 Destravar")}</button>` : ""}<button data-act="del">Excluir</button>${statsHTML(msg.stats)}</div>`;
   return h + "</div>";
 }
 
@@ -629,6 +632,8 @@ $("#messages").addEventListener("click", async ev => {
     case "del": S.chat.messages.splice(i, 1); renderMessages(); saveChat(); break;
     case "regen": S.chat.messages.pop(); renderMessages(); dispatch(msg.mode || "chat", { workspace: msg.workspace, prompt: msg.request, group: msg.group?.id, agent: msg.agent?.id }); break;
     case "continue": generate(true, msg.agent ? agentById(msg.agent.id) : null); break;
+    case "codex-continue": runAgent(msg.workspace, { resume: true }); break;
+    case "codex-reset": await resetCodex(true); break;
     case "open-ws": desktop.openPath(msg.workspace); break;
     case "ck-diff": showCodexDiff(msg); break;
     case "ck-undo": undoCodex(msg); break;
@@ -667,7 +672,7 @@ function buildMessages() {
   if (sys) out.push({ role: "system", content: sys });
   for (const m of S.chat.messages.slice(sum ? sum.upto : 0)) {
     if (m.role === "user") out.push({ role: "user", content: m.content, attachments: m.attachments });
-    else if (m.mode === "codex") out.push({ role: "assistant", content: m.content, trace: m.trace });
+    else if (m.mode === "codex") out.push({ role: "assistant", content: m.content, trace: m.trace, run_id: m.run_id });
     else if (m.mode === "image") { if (m.image?.id) out.push({ role: "assistant", image: { prompt: m.image.final_prompt || m.image.prompt } }); }
     else { const content = splitThink(m).content; if (content) out.push({ role: "assistant", content }); }
   }
@@ -765,16 +770,28 @@ async function generate(isContinue = false, agent = null) {
 }
 
 // ---- Codex
-async function runAgent(workspace) {
-  const msg = { role: "assistant", mode: "codex", workspace, model: modelName(), content: "", steps: [] };
+// Destrava: cancela no servidor o que ainda roda para esta conversa (inclusive o pedido no motor) e esquece o estado
+async function resetCodex(manual = false) {
+  if (S.generating) S.abort?.abort();
+  try { await post("/api/agent/reset", { chat_id: S.chat?.id || "" }); } catch {}
+  if (manual) { S.generating = false; setComposerState(); renderMessages(); toast(t("Codex destravado. Pode mandar a próxima mensagem.")); }
+}
+
+async function runAgent(workspace, opts = {}) {
+  const last = S.chat.messages.at(-1);
+  const resume = !!opts.resume && last?.mode === "codex";
+  const msg = resume ? last : { role: "assistant", mode: "codex", workspace, model: modelName(), content: "", steps: [] };
   const messages = buildMessages();
-  S.chat.messages.push(msg);
+  if (resume) {
+    delete msg.error; delete msg.stopped;
+    msg.steps.push({ type: "notice", text: t("▶ Continuando de onde parou...") });
+  } else S.chat.messages.push(msg);
   startGenerating();
   let base = 0, lastPred = 0;
   const lastStep = type => { let s = msg.steps.at(-1); if (!s || s.type !== type) { s = { type, text: "" }; msg.steps.push(s); } return s; };
   try {
     const where = { ...(workspace === "__mcp" ? { mcp_only: true } : { workspace }), kb: S.kb || "" };
-    await streamChat({ chat_id: S.chat.id, ...where, messages, ...sampling() }, S.abort.signal, j => {
+    await streamChat({ chat_id: S.chat.id, ...where, messages, resume, ...sampling() }, S.abort.signal, j => {
       if (j.timings) {
         const t = j.timings;
         if ((t.predicted_n || 0) < lastPred) base += lastPred;
@@ -789,12 +806,14 @@ async function runAgent(workspace) {
       else if (a.type === "approval") { const s = msg.steps.find(x => x.id === a.id); if (s) s.status = "approval"; }
       else if (a.type === "tool_end") { const s = msg.steps.find(x => x.id === a.id); if (s) Object.assign(s, { status: a.ok ? "ok" : "error", ok: a.ok, result: a.result, image: a.image }); }
       else if (a.type === "step_end") { base += lastPred; lastPred = 0; }
-      else if (a.type === "trace") msg.trace = a.trace;
+      else if (a.type === "trace") { msg.trace = a.append ? (msg.trace || []).concat(a.trace) : a.trace; msg.run_id = a.run_id; if (a.stopped) msg.stopped = a.stopped; }
+      else if (a.type === "limit") msg.stopped = "limit";
       else if (a.type === "checkpoint") msg.checkpoint = { id: a.id, changes: a.changes };
       renderLastMessage();
     }, "/api/agent");
   } catch (e) {
     if (e.name !== "AbortError") msg.error = e.message;
+    else { msg.stopped = msg.stopped || "cancel"; post("/api/agent/reset", { chat_id: S.chat.id }).catch(() => {}); }
   } finally {
     msg.steps.forEach(s => { if (s.status === "running" || s.status === "approval") s.status = "error"; delete s._open; });
     await finishGenerating();
@@ -1219,7 +1238,7 @@ const NUM_FIELDS = ["temperature", "top_p", "top_k", "min_p", "repeat_penalty", 
 const DEFAULTS = { system_prompt: "", temperature: 0.7, top_p: 0.95, top_k: 40, min_p: 0.05, repeat_penalty: 1.0, max_tokens: 0,
   ctx_size: 8192, gpu_layers: 999, kv_cache: "f16", cpu_percent: 0, backend: "auto", extra_args: "", search_provider: "duckduckgo",
   search_region: "br-pt", search_results: 4, auto_load: true, agent_confirm_commands: true, agent_confirm_writes: false,
-  agent_max_steps: 40, quick_model: "", quick_device: "gpu", quick_keep_loaded: true, vram_guard: true, rea_codex: true, mode_switch: true, api_enabled: false, api_port: 11434, api_require_key: false, reply_language: "auto", auto_summarize: true, use_recommended: true, extra_idle_minutes: 10, whisper_language: "auto", image_steps: 0, image_enhance: true, image_offload: true, image_unload_llm: false };
+  agent_max_steps: 150, quick_model: "", quick_device: "gpu", quick_keep_loaded: true, vram_guard: true, rea_codex: true, mode_switch: true, api_enabled: false, api_port: 11434, api_require_key: false, reply_language: "auto", auto_summarize: true, use_recommended: true, extra_idle_minutes: 10, whisper_language: "auto", image_steps: 0, image_enhance: true, image_offload: true, image_unload_llm: false };
 function cpuLabel() {
   const pct = +$("#cpuRange").value; const n = S.status?.gpu?.cpu_count || 0;
   $("#cpuLabel").textContent = pct ? t("{pct}% · {n} de {total} threads", { pct, n: Math.max(1, Math.round(n * pct / 100)), total: n }) : t("Automático ({n} threads no PC)", { n });

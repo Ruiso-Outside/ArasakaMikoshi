@@ -129,6 +129,8 @@ O modelo cria e edita projetos de software sozinho, **somente** dentro das pasta
 
 **RAG no Codex:** escolha a base no 📚 da barra do Codex. O Codex ganha a ferramenta *search_knowledge* e consulta seus documentos (specs, documentação, código de referência) quantas vezes precisar enquanto trabalha, citando os trechos como [D1], [D2].
 
+**Tarefas longas:** cada pedido pode usar até o **máximo de passos** de Configurações → Codex (padrão 150, até 2000). Ao atingir o limite, o Codex para com o trabalho guardado e mostra **▶ Continuar**, que retoma de onde parou (o motor reaproveita o que já leu, sem reler a conversa). **Parar** também cancela o pedido no motor, e **🔓 Destravar** cancela o que ainda estiver rodando para a conversa e limpa o estado do Codex.
+
 **Desfazer o que o Codex fez:** antes de alterar um arquivo, o Codex guarda a versão original. Na resposta aparecem **🔍 Ver alterações** (as diferenças, linha por linha) e **↩ Desfazer alterações** (tudo volta a ficar como antes do pedido; arquivos criados são removidos). Comandos executados não são desfeitos. Os pontos de restauração ficam 30 dias.
 
 ### 🔌 Ferramentas MCP (Roblox Studio e outros programas)

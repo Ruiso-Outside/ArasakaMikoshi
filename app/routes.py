@@ -240,6 +240,9 @@ class ApiRoutes:
     def post_api_agent_approve(self, p, b):
         return self.send_json({"ok": agent.AgentRun.answer(b.get("id"), bool(b.get("ok")), bool(b.get("always")))})
 
+    def post_api_agent_reset(self, p, b):
+        return self.agent_reset(b)
+
     def post_api_image_generate(self, p, b):
         return self.image_generate(b)
 
@@ -485,6 +488,7 @@ POST_ROUTES = {
     "/api/mcp/preset": ApiRoutes.post_api_mcp_preset,
     "/api/agents/template": ApiRoutes.post_api_agents_template,
     "/api/agent/approve": ApiRoutes.post_api_agent_approve,
+    "/api/agent/reset": ApiRoutes.post_api_agent_reset,
     "/api/image/generate": ApiRoutes.post_api_image_generate,
     "/api/sprites/generate": ApiRoutes.post_api_sprites_generate,
     "/api/sprites/pixelate": ApiRoutes.post_api_sprites_pixelate,
