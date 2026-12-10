@@ -95,6 +95,38 @@ async function main() {
   if (await js(`document.querySelectorAll(".msg").length`)) fail("Nova conversa não limpou a tela");
   step("nova conversa");
 
+  // Codex: bate no limite de passos, Continuar até terminar, Parar com o motor ainda lendo o prompt e outra mensagem
+  const ws = path.join(home, "projeto"); fs.mkdirSync(ws);
+  const r = await fetch(base + "/api/settings", { method: "PUT", headers: { "Content-Type": "application/json", Origin: base },
+    body: JSON.stringify({ workspaces: [ws], agent_max_steps: 3 }) });
+  if (!r.ok) fail("não salvou as configurações do Codex");
+  await waitFor(() => js(`refreshStatus().then(() => S.status.settings.agent_max_steps === 3)`), "a tela ler o limite de passos");
+  await js(`document.querySelector('[data-mode="codex"]').click()`);
+  await waitFor(() => js(`S.mode === "codex" && !!S.workspace`), "o modo Codex com a pasta");
+  const say = text => js(`(() => { const i = document.querySelector("#input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input"));
+    document.querySelector("#sendBtn").click(); })()`);
+  const tools = () => js(`S.chat.messages.at(-1).trace.filter(m => m.role === "tool").length`);
+  const last = act => `[...document.querySelectorAll(".msg.assistant")].pop()?.querySelector('[data-act="${act}"]')`;
+  await say("faça uma tarefa longa");
+  for (const n of [3, 6]) {
+    await waitFor(() => js(`!S.generating && !!${last("codex-continue")}`), "o botão Continuar aparecer");
+    if (await tools() !== n) fail(`esperava ${n} ferramentas, veio ${await tools()}`);
+    await js(`${last("codex-continue")}.click()`);
+  }
+  await waitFor(() => js(`!S.generating && /resultados=</.test(S.chat.messages.at(-1).content)`), "a tarefa longa terminar");
+  if (await tools() !== 7 || await js(`S.chat.messages.length`) !== 2) fail("o Continuar não seguiu na mesma resposta");
+  if (await js(`!!${last("codex-continue")}`)) fail("Continuar ainda aparece depois de terminar");
+  step("Codex: parou no limite e o Continuar foi até o fim");
+  await say("prefill lento");
+  await waitFor(() => js(`S.generating`), "o pedido lento começar");
+  await new Promise(r => setTimeout(r, 1000));
+  await js(`document.querySelector("#sendBtn").click()`);
+  await waitFor(() => js(`!S.generating && !!${last("codex-reset")}`), "Parar devolver a tela e mostrar Destravar");
+  await js(`${last("codex-reset")}.click()`);
+  await say("agora so responda");
+  await waitFor(() => js(`!S.generating && S.chat.messages.length === 6 && /resultados=</.test(S.chat.messages.at(-1).content)`), "o Codex responder depois de Parar");
+  step("Codex: Parar, Destravar e a mensagem seguinte funcionam");
+
   if (errors.length) fail("erros de JavaScript na página:\n" + errors.join("\n"));
   step("sem erros de JavaScript");
 }
