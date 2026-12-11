@@ -237,6 +237,7 @@
       <nav class="set-nav">
         <button type="button" class="set-tab active" data-set-tab="general"><span>🖥️</span> Geral</button>
         <button type="button" class="set-tab" data-set-tab="quick"><span>⚡</span> Pergunta rápida</button>
+        <button type="button" class="set-tab" data-set-tab="jarvis"><span>🎙️</span> Assistente de voz</button>
         <button type="button" class="set-tab" data-set-tab="chat"><span>💬</span> Conversa</button>
         <button type="button" class="set-tab" data-set-tab="engine"><span>🧠</span> Modelo e runtime</button>
         <button type="button" class="set-tab" data-set-tab="codex"><span>🛠️</span> Codex</button>
@@ -307,6 +308,36 @@
               <select id="ttsVoice" class="input"></select>
               <small class="muted">Usa as vozes instaladas no Windows (funciona sem internet).</small>
             </label></div></div>
+        </section>
+        <section class="set-pane" data-set-pane="jarvis">
+          <div class="set-title"><h3>Assistente de voz</h3><p class="muted">O Jarvis: aperte o atalho em qualquer lugar, fale, e ele responde em voz alta usando um modelo leve em segundo plano.</p></div>
+          <div class="set-group desktop-only"><h4>Atalho</h4>
+          <label>Atalho do assistente de voz (clique e pressione as teclas)
+              <div class="row"><input id="jarvisHotkeyInput" class="input" readonly><button type="button" class="btn" id="jarvisHotkeySave">Salvar</button></div>
+              <small class="muted">Aperte uma vez para falar e de novo para enviar. Precisa do Whisper (Modelos → Mídia).</small>
+            </label></div>
+          <div class="set-group"><h4>Modelo</h4>
+          <div class="grid"><label>Modelo do assistente de voz
+              <select name="jarvis_model" id="jarvisModelSelect" class="input"></select>
+              <small class="muted">No automático, o assistente usa o modelo leve que você já tem (4B a 9B) e baixa um Gemma 3 4B (~2,5 GB) na primeira vez, se não houver nenhum. Modelos leves ficam marcados com “· leve” na lista.</small>
+            </label>
+          <label>Onde rodar o modelo do assistente
+              <select name="jarvis_device" class="input"><option value="gpu">GPU (VRAM): mais rápido</option><option value="cpu">CPU (RAM): não ocupa a GPU</option></select>
+            </label>
+          <label>Descarregar após ficar parado
+              <select name="jarvis_idle_minutes" class="input"><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="0">Nunca (manter sempre)</option></select>
+            </label>
+          <label>Tamanho das respostas faladas
+              <select name="jarvis_max_sentences" class="input"><option value="1">1 frase (bem direto)</option><option value="2">2 frases</option><option value="3">3 frases (padrão)</option><option value="5">5 frases</option><option value="0">Sem limite</option></select>
+            </label>
+          <label class="full">Instruções do assistente (personalidade)
+              <textarea name="jarvis_instructions" rows="3" class="input" placeholder="Ex.: Você é otimista e brincalhão. Ao me acordar de manhã, diga o dia da semana..."></textarea>
+              <small class="muted">Junta às regras de voz (responder curto, em português, sem markdown).</small>
+            </label>
+          <div class="checks full"><label class="check"><input type="checkbox" name="jarvis_keep_loaded"> Manter o modelo do assistente carregado em segundo plano</label>
+          <label class="check"><input type="checkbox" name="jarvis_speak"> Ler as respostas em voz alta</label>
+          <label class="check"><input type="checkbox" name="jarvis_greet"> Dizer "à escuta" quando o atalho for apertado</label></div></div>
+          <small class="muted">A conversa fica só na memória e some quando o assistente fecha. Nada é salvo em disco.</small></div>
         </section>
         <section class="set-pane" data-set-pane="chat">
           <div class="set-title"><h3>Conversa</h3><p class="muted">Como o modelo responde em todas as conversas.</p></div>

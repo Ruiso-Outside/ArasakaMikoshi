@@ -3,6 +3,7 @@
 Metodos da classe Handler (server.py), que herda deste mixin. Os nomes do server aparecem como
 S.<nome>: o modulo e consultado na hora da chamada.
 """
+import json
 import os
 import re
 import secrets
@@ -14,6 +15,7 @@ import zipfile
 from pathlib import Path
 import agent
 import agents
+import jarvis
 import kb
 import mcp
 import modelsettings
@@ -28,12 +30,17 @@ import strata
 import server as S  # noqa: E402  (importado pelo proprio server; usado so dentro dos metodos)
 
 
+class _JarvisCut(Exception):
+    """Sinal interno: a resposta do assistente de voz passou do limite de frases."""
+
+
 class ApiRoutes:
     # ---- rotas exatas (tabelas GET_ROUTES e POST_ROUTES, logo abaixo da classe) ----
     def get_api_status(self, p, q):
         return self.send_json({"engine": S.ENGINE_PROC.status() | {"device": S.ENGINE_PROC.device}, "extras": S.POOL.status(),
                                "hub_tools": bool(mcp.hub_server()),
                                "memory": S.POOL.memory(), "backends": S.installed_backends(), "os": "windows" if os.name == "nt" else "linux", "quick": S.POOL.quick_status(),
+                               "jarvis": S.POOL.jarvis_status(),
                                "gpu_live": {k: S.DIAG[k] for k in ("vram_used", "vram_total", "gpu_util", "guard")} | {"full": bool(S.DIAG["full_since"])},
                                "gpu": S.GPU | {"cpu_count": S.CPU_COUNT},
                                "models": S.list_models(), "tasks": S.public_tasks(),
@@ -339,6 +346,121 @@ class ApiRoutes:
             S.POOL.stop(s["quick_model"])
         return self.send_json(S.POOL.quick_status())
 
+    # ---- Jarvis: assistente de voz (atalho global em qualquer lugar)
+    def get_api_jarvis(self, p, q):
+        return self.send_json(S.POOL.jarvis_status())
+
+    def get_api_jarvis_greet(self, p, q):
+        return self.send_json({"text": S.jarvis_greet()})
+
+    def post_api_jarvis_load(self, p, b):
+        upd = {k: b[k] for k in ("jarvis_model", "jarvis_device", "jarvis_keep_loaded", "jarvis_speak", "jarvis_greet",
+                                 "jarvis_idle_minutes") if k in b}
+        if upd:
+            S.save_settings(upd)
+        S.POOL.jarvis_error = ""
+        s = S.load_settings()
+        if "jarvis_device" in upd and s.get("jarvis_model"):
+            S.POOL.stop(s["jarvis_model"])
+        S.POOL.load_jarvis()
+        return self.send_json(S.POOL.jarvis_status())
+
+    def post_api_jarvis_unload(self, p, b):
+        s = S.load_settings()
+        S.save_settings({"jarvis_keep_loaded": False})
+        S.POOL._jarvis_cancel = True
+        jm = S.jarvis_model(s)
+        if jm and jm != S.ENGINE_PROC.model:
+            S.POOL.stop(jm)
+        return self.send_json(S.POOL.jarvis_status())
+
+    def post_api_jarvis_ask(self, p, b):
+        """Responde uma fala transcrita pelo Whisper: historico curto + a pergunta, no modelo em segundo plano.
+
+        Sem modelo leve configurado/baixado, baixa o padrao automaticamente e avisa pelo stream
+        (o assistente mostra o progresso e o usuario aperta o atalho de novo quando terminar).
+        """
+        s = S.load_settings()
+        question = str(b.get("text") or "").strip()
+        if not question:
+            return self.send_json({"error": "Nenhuma pergunta recebida."}, 400)
+        model, err = jarvis.ensure_model(s, S.list_models())
+        if err:
+            return self.send_json({"error": err}, 503)
+        if not model:
+            task = jarvis._download_task()
+            pct = round(100 * task["done"] / task["total"]) if task and task.get("total") else 0
+            return self.send_json({"error": f"Baixando o modelo leve do assistente ({pct}%). Aperte o atalho de novo quando terminar."}, 503)
+        if not (S.MODELS / model).is_file() and S.ENGINE_PROC.state != "ready":
+            return self.send_json({"error": "Nenhum modelo carregado. Carregue um modelo no app."}, 503)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        upstream = lease = None
+        sent = {"n": 0, "cut": False}
+        maxs = int(s.get("jarvis_max_sentences") or 0)  # corta a resposta no limite de frases (0 = sem limite)
+
+        def cut(line):
+            """Para o stream assim que a resposta passar do limite de frases."""
+            if not maxs or sent["cut"]:
+                return
+            try:
+                chunk = json.loads(line[5:].decode("utf-8"))
+                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                text = delta.get("content") or ""
+            except (ValueError, KeyError, AttributeError):
+                return
+            if not text:
+                return
+            sent["n"] += len([x for x in jarvis.SENT_RE.split(text) if x.strip()])
+            if sent["n"] > maxs:
+                sent["cut"] = True
+                raise _JarvisCut()
+
+        try:
+            lease = self.engine_for(model, self.loading_notifier(lambda n: {"engine": {"stage": "loading", "model": n}}),
+                                    S.jarvis_device(s) if model else "auto")
+            eng = lease.__enter__()
+            self.engine_port = eng.port
+            if model:
+                self.sse({"engine": {"stage": "ready", "model": S.model_display(eng.model), "device": eng.device}})
+            history = [m for m in (b.get("history") or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")][-int(s.get("jarvis_history") or 8):]
+            messages = jarvis.jarvis_messages(history, question, s)
+            payload = {"messages": messages, "stream": True, "cache_prompt": True,
+                       "max_tokens": int(b.get("max_tokens") or 500)}
+            for k in ("temperature", "top_p", "top_k", "min_p", "repeat_penalty"):
+                if k in b:
+                    payload[k] = b[k]
+            S.apply_model_sampling(payload, eng.model)
+            last_timings = None
+            upstream = self.engine_call(payload, True)
+            for line in iter(upstream.readline, b""):
+                self.wfile.write(line)
+                self.wfile.flush()
+                if b'"timings"' in line:
+                    last_timings = line
+                if line.startswith(b"data:"):
+                    cut(line)
+        except _JarvisCut:
+            pass  # resposta completa o bastante: encerra a geracao
+        except RuntimeError as e:
+            try:
+                self.sse({"error": {"message": str(e)}})
+            except OSError:
+                pass
+        except (ConnectionError, OSError):
+            pass  # cliente desistiu: fechar a conexao interrompe a geracao
+        finally:
+            if upstream:
+                upstream.close()
+                try:
+                    S.add_stats(json.loads(last_timings.decode("utf-8")[5:])["timings"]) if last_timings else None
+                except (ValueError, KeyError):
+                    pass
+            if lease and lease.eng:
+                lease.__exit__(None, None, None)
+
     def post_api_integration_key(self, p, b):
         import secrets
         S.save_settings({"api_key": "pk-" + secrets.token_urlsafe(24)})
@@ -475,6 +597,8 @@ GET_ROUTES = {
     "/api/cgroups": ApiRoutes.get_api_cgroups,
     "/api/hf/search": ApiRoutes.get_api_hf_search,
     "/api/hf/files": ApiRoutes.get_api_hf_files,
+    "/api/jarvis": ApiRoutes.get_api_jarvis,
+    "/api/jarvis/greet": ApiRoutes.get_api_jarvis_greet,
 }
 
 POST_ROUTES = {
@@ -504,6 +628,9 @@ POST_ROUTES = {
     "/api/media/install": ApiRoutes.post_api_media_install,
     "/api/quick/load": ApiRoutes.post_api_quick_load,
     "/api/quick/unload": ApiRoutes.post_api_quick_unload,
+    "/api/jarvis/load": ApiRoutes.post_api_jarvis_load,
+    "/api/jarvis/unload": ApiRoutes.post_api_jarvis_unload,
+    "/api/jarvis/ask": ApiRoutes.post_api_jarvis_ask,
     "/api/integration/key": ApiRoutes.post_api_integration_key,
     "/api/rea/uninstall": ApiRoutes.post_api_rea_uninstall,
     "/api/models/mtp": ApiRoutes.post_api_models_mtp,

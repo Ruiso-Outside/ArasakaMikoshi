@@ -362,6 +362,71 @@ class ServerTest(unittest.TestCase):
             self.call("/api/settings", {"quick_model": "", "quick_keep_loaded": True}, "PUT")
             self.call("/api/unload", {"extra": "all"})
 
+    def test_22_jarvis_voice_assistant(self):
+        # o assistente de voz usa um modelo leve em segundo plano e responde por SSE
+        quick = "gemma-3-4b-it-Q4_K_M.gguf"
+        try:
+            j = self.call("/api/jarvis/load", {"jarvis_model": quick, "jarvis_device": "gpu", "jarvis_keep_loaded": True})
+            self.assertEqual((j["model"], j["device"], j["keep"], j["speak"]), (quick, "gpu", True, True))
+            for _ in range(100):
+                j = self.call("/api/jarvis")
+                if j["state"] == "ready":
+                    break
+                time.sleep(0.2)
+            self.assertEqual((j["state"], j["on"]), ("ready", "gpu"))
+            extra = next(x for x in self.call("/api/status")["extras"] if x["model"] == quick)
+            self.assertEqual(extra["device"], "gpu")
+            # a saudação vem do servidor (e some quando o usuario desliga)
+            self.assertIn("Jarvis", self.call("/api/jarvis/greet")["text"])
+            self.call("/api/settings", {"jarvis_greet": False}, "PUT")
+            self.assertEqual(self.call("/api/jarvis/greet")["text"], "")
+            self.call("/api/settings", {"jarvis_greet": True}, "PUT")
+            # pergunta com historico: o motor recebe a mensagem de sistema do Jarvis e a ultima fala
+            ev = self.sse("/api/jarvis/ask", {"text": "qual e a capital do brasil?",
+                                              "history": [{"role": "user", "content": "oi"}, {"role": "assistant", "content": "ola!"}]})
+            text = self.text_of(ev)
+            self.assertIn("[gemma-3-4b-it-Q4_K_M]", text)
+            # sem pergunta: erro amigavel
+            try:
+                self.call("/api/jarvis/ask", {"text": ""})
+                self.fail("deveria recusar pergunta vazia")
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, 400)
+            # descarregar desliga o "manter carregado"
+            j = self.call("/api/jarvis/unload", {})
+            self.assertEqual((j["state"], j["keep"]), ("stopped", False))
+        finally:
+            self.call("/api/settings", {"jarvis_model": "", "jarvis_keep_loaded": True}, "PUT")
+            self.call("/api/unload", {"extra": "all"})
+
+    def test_23_jarvis_light_model(self):
+        # o assistente escolhe sozinho um modelo leve (4B a 9B) entre os baixados e corta a resposta no limite de frases
+        import subprocess, sys as _sys
+        code = ("import sys; sys.path.insert(0, 'app'); import jarvis;"
+                "ms=[{'path':'gemma-3-4b-it-Q4_K_M.gguf'},{'path':'Qwen3-8B-Q4_K_M.gguf'},"
+                "{'path':'deepseek-r1-8b.gguf'},{'path':'mmproj.gguf'}];"
+                "print(jarvis.light_models(ms))")
+        out = subprocess.run([_sys.executable, "-c", code], capture_output=True, text=True,
+                             cwd=str(Path(__file__).resolve().parent.parent))
+        self.assertEqual(out.stdout.strip(), "['Qwen3-8B-Q4_K_M.gguf', 'gemma-3-4b-it-Q4_K_M.gguf']")  # o maior leve primeiro, os que nao servem fora
+        SENT = r"[.!?…]+\s+|[.!?…]+$"  # igual ao jarvis.SENT_RE
+        try:
+            self.call("/api/settings", {"jarvis_model": "", "jarvis_max_sentences": 2}, "PUT")
+            ev = self.sse("/api/jarvis/ask", {"text": "oi Jarvis, tudo bem?"})
+            text = self.text_of(ev)
+            n = len([x for x in __import__("re").split(SENT, text.strip()) if x.strip()])
+            self.assertLessEqual(n, 2)  # parou no limite de frases (o eco do teste nao tem pontos)
+            # sem limite (0): a resposta vem inteira (o eco do teste tem ~20 palavras)
+            self.call("/api/settings", {"jarvis_max_sentences": 0}, "PUT")
+            text = self.text_of(self.sse("/api/jarvis/ask", {"text": "oi Jarvis, tudo bem?"}))
+            self.assertGreater(len(text.split()), 5)
+            # com o modelo do assistente escolhido, a pergunta passa por ele
+            self.call("/api/settings", {"jarvis_model": "gemma-3-4b-it-Q4_K_M.gguf"}, "PUT")
+            self.assertIn("[gemma-3-4b-it-Q4_K_M]", self.text_of(self.sse("/api/jarvis/ask", {"text": "oi"})))
+            self.call("/api/settings", {"jarvis_model": ""}, "PUT")
+        finally:
+            self.call("/api/settings", {"jarvis_max_sentences": 3, "jarvis_instructions": "", "jarvis_model": ""}, "PUT")
+
     def test_15_codex_with_knowledge_base(self):
         docs = self.home / "docs"
         docs.mkdir(exist_ok=True)

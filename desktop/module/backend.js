@@ -10,6 +10,7 @@ const { spawn, spawnSync } = require("child_process");
 const PORT = Number(process.env.LLM_PORT) || 8765;
 const BASE = `http://127.0.0.1:${PORT}`;
 const QUICK_W = 720;
+const JARVIS_W = 460;
 const IS_WIN = process.platform === "win32";
 // Linux: ~/.config/LLM Local (o mesmo lugar que o app separado usa no Linux)
 const CONFIG_FILE = path.join(process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(require("os").homedir(), ".config"), "LLM Local", "config.json");
@@ -19,12 +20,12 @@ exports.activate = (ctx) => {
   const LOG_FILE = path.join(ctx.dataDir, "server.log");
   const DIAG_FILE = path.join(ctx.dataDir, "diagnostico.log");
 
-  let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", quickHideOnBlur: true };
+  let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", jarvisHotkey: "Ctrl+Alt+J", quickHideOnBlur: true };
   try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8").replace(/^\uFEFF/, "")) }; } catch { /* primeira vez */ }
   const saveConfig = () => { fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); };
 
   let server = null, serverReady = false, serverError = "", stopping = false, restarts = [];
-  let quickPinned = false, quickHiddenAt = 0, quickOpen = false;
+  let quickPinned = false, quickHiddenAt = 0, quickOpen = false, jarvisOpen = false;
 
   function diag(msg) {
     try {
@@ -163,6 +164,23 @@ exports.activate = (ctx) => {
     if (!s.visible) await showQuick();
     ctx.host.sendToWindow("quick", "quick-voice");
   }
+  // assistente de voz (Jarvis): janela flutuante que conversa por voz em qualquer lugar
+  async function openJarvis() {
+    if (jarvisOpen) return;
+    await ctx.host.openWindow("jarvis", { url: BASE + "/jarvis.html", width: JARVIS_W, height: 120, frame: false, transparent: true, resizable: false,
+      alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, maximizable: false, minimizable: false, hasShadow: false, title: "Assistente de voz" });
+    jarvisOpen = true;
+  }
+  async function showJarvis() {
+    await openJarvis();
+    await ctx.host.showWindow("jarvis", { placement: "bottom-center" });
+    ctx.host.sendToWindow("jarvis", "jarvis-show");
+  }
+  const hideJarvis = () => ctx.host.hideWindow("jarvis");
+  async function jarvisShortcut() {
+    const s = await ctx.host.windowState("jarvis");
+    if (s.visible && s.focused) await hideJarvis(); else await showJarvis();
+  }
   async function screenShortcut() {
     const s = await ctx.host.windowState("quick");
     let jpg = null;
@@ -174,7 +192,7 @@ exports.activate = (ctx) => {
   // ---------------------------------------------------------------- atalhos globais
   const toAccelerator = (k) => String(k || "").replace(/\bArrow(Up|Down|Left|Right)\b/g, "$1").replace(/\bEscape\b/g, "Esc");
   const prettyKey = (k) => String(k || "").replace(/Space/g, "Espaço").replace(/CommandOrControl|Control/g, "Ctrl");
-  const actions = { hotkey: toggleQuick, voiceHotkey: voiceShortcut, screenHotkey: screenShortcut };
+  const actions = { hotkey: toggleQuick, voiceHotkey: voiceShortcut, screenHotkey: screenShortcut, jarvisHotkey: jarvisShortcut };
   const bound = new Map(); // atalho -> ação
 
   async function bind(key, combo) {
@@ -203,6 +221,7 @@ exports.activate = (ctx) => {
   ctx.handle("set-hotkey", (k) => setHotkey("hotkey", k));
   ctx.handle("set-voice-hotkey", (k) => setHotkey("voiceHotkey", k));
   ctx.handle("set-screen-hotkey", (k) => setHotkey("screenHotkey", k));
+  ctx.handle("set-jarvis-hotkey", (k) => setHotkey("jarvisHotkey", k));
   ctx.handle("set-option", async (key, value) => {
     if (key === "autoStart") return ctx.host.setStartWithWindows(!!value); // na Central, é a Central que inicia com o Windows
     if (key === "quickHideOnBlur") { config.quickHideOnBlur = !!value; saveConfig(); }
@@ -230,6 +249,8 @@ exports.activate = (ctx) => {
   ctx.handle("hide-quick", () => hideQuick());
   ctx.handle("quick-pinned", (v) => { quickPinned = !!v; });
   ctx.handle("resize-quick", (h) => ctx.host.setWindowBounds("quick", { width: QUICK_W, height: Math.max(70, Math.min(760, Math.round(h))) }));
+  ctx.handle("resize-jarvis", (h) => ctx.host.setWindowBounds("jarvis", { width: JARVIS_W, height: Math.max(90, Math.min(560, Math.round(h))) }));
+  ctx.handle("hide-jarvis", () => hideJarvis());
   // as atualizações do módulo são feitas pelo Piphin Hub
   ctx.handle("update-info", () => ({ status: "idle", version: "", percent: 0, error: "", current: ctx.version }));
   ctx.handle("update-check", () => ({ status: "idle", version: "", percent: 0, error: "", current: ctx.version }));

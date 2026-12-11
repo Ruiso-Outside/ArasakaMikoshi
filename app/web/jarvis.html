@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Assistente de voz</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.png">
+<style>
+  html, body { background: transparent; height: auto; overflow: hidden; }
+  body { padding: 10px; }
+  .jcard { background: linear-gradient(180deg, #171515f7, #110f0ff7); border: 1px solid #7c5cff66; border-radius: 18px;
+    box-shadow: 0 16px 48px #000000bb, 0 0 30px #7c5cff2a; overflow: hidden; display: flex; flex-direction: column; }
+  .jhead { display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; }
+  .orb { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; position: relative;
+    background: radial-gradient(circle at 35% 30%, #b9a6ff, #7c5cff 45%, #2a1a66 80%); box-shadow: 0 0 14px #7c5cff88; }
+  .orb::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid #7c5cff55; opacity: 0; }
+  .jcard.listening .orb::after { animation: jring 1.2s infinite; }
+  .jcard.thinking .orb { animation: jpulse 1.4s infinite; }
+  .jcard.speaking .orb { animation: jpulse .7s infinite; }
+  @keyframes jring { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+  @keyframes jpulse { 50% { transform: scale(1.12); box-shadow: 0 0 22px #7c5cffcc; } }
+  .jhead .who { flex: 1; min-width: 0; }
+  .jhead .who b { font-size: 14px; }
+  .jhead .who .st { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jhead .who .st.ok { color: var(--ok); } .jhead .who .st.warn { color: var(--warn); } .jhead .who .st.err { color: var(--err); }
+  .jhead button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 4px 6px; border-radius: 6px; }
+  .jhead button:hover { background: #ffffff12; color: var(--text); }
+  .jhead button.on { color: var(--accent2); }
+  #transcript { padding: 2px 16px 8px 62px; font-size: 14px; line-height: 20px; color: var(--text); min-height: 20px; }
+  #transcript:empty { display: none; }
+  #transcript .you { color: #f4a7a9; }
+  #transcript .bot { color: var(--text); }
+  .jfoot { display: flex; align-items: center; gap: 8px; padding: 6px 12px 8px 14px; border-top: 1px solid #ffffff14; font-size: 12px; color: var(--muted); }
+  .jfoot .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jfoot kbd { font: 11px var(--mono); background: #ffffff14; border-radius: 2px; padding: 1px 4px; color: #b9a6ff; }
+  .jfoot button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+  .jfoot button:hover { background: #ffffff12; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="jcard" id="card">
+  <div class="jhead">
+    <div class="orb" id="orb" title="Jarvis"></div>
+    <div class="who"><b>🎙️ Jarvis</b><span id="st" class="st">—</span></div>
+    <button id="speakBtn" title="Ler as respostas em voz alta">🔊</button>
+    <button id="closeBtn" title="Fechar (Esc)">✕</button>
+  </div>
+  <div id="transcript"></div>
+  <div class="jfoot">
+    <span class="hint" id="hint"></span>
+    <button id="newBtn" title="Esquecer a conversa (começar do zero)">Nova conversa</button>
+    <button id="openBtn" title="Continuar no app">Abrir no app ↗</button>
+  </div>
+</div>
+<script src="i18n.js"></script>
+<script src="piphin-bridge.js"></script>
+<script src="common.js"></script>
+<script>
+"use strict";
+// Jarvis: conversa por voz em qualquer lugar. O atalho global (desktop/main.js ou o módulo da Central)
+// mostra esta janela e manda "jarvis-show"; aqui o ciclo é: gravar -> Whisper -> modelo leve -> voz.
+const J = { rec: null, busy: false, history: [], speak: ls2("jarvisSpeak") !== "0", greeted: false, abort: null, status: null };
+
+function ls2(k) { try { return localStorage.getItem(k); } catch { return null; } }
+const resize = () => desktop.resizeJarvis?.(Math.ceil($("#card").getBoundingClientRect().height) + 20);
+new ResizeObserver(resize).observe($("#card"));
+function setStatus(text, cls = "") { const s = $("#st"); s.textContent = text; s.className = "st " + cls; }
+function setMood(mood) { $("#card").className = "jcard " + (mood || ""); }
+function hint(text) { $("#hint").innerHTML = text; }
+function modelName(st) { return (st.models.find(m => m.path === st.engine.model) || {}).name || st.engine.model; }
+const jarvisModel = st => { const q = st?.settings?.jarvis_model; return q && st.models.some(m => m.path === q) ? q : ""; };
+const jarvisName = st => {
+  const m = jarvisModel(st) || st?.settings?.quick_model;
+  return (st.models.find(x => x.path === m) || {}).name || "";
+};
+
+async function refresh() {
+  try { J.status = await api("/api/status"); } catch { setStatus(t("Servidor offline"), "err"); return; }
+  const j = J.status.jarvis || {};
+  const name = jarvisName(J.status) || modelName(J.status);
+  if (j.state === "ready") setStatus(`● ${name} · ${(j.on || "gpu").toUpperCase()}`, "ok");
+  else if (j.state === "loading") setStatus(t("Carregando {name}...", { name }), "warn");
+  else if (j.error) setStatus(trText(j.error), "err");
+  else if (j.downloading) setStatus(t("Baixando o modelo leve do assistente ({p}%)...", { p: j.downloading }), "warn");
+  else setStatus(t("Modelo leve em segundo plano"), "");
+  if (j.error && !J.busy) hint(trText(j.error));
+}
+
+function addLine(who, text) {
+  const box = $("#transcript");
+  const div = document.createElement("div");
+  div.className = who;
+  div.textContent = (who === "you" ? "🗣 " : "🤖 ") + text;
+  box.appendChild(div);
+  while (box.children.length > 4) box.firstChild.remove();
+  resize();
+}
+function clearLines() { $("#transcript").innerHTML = ""; }
+
+// ---- ciclo de voz: gravar -> transcrever -> perguntar -> falar
+async function toggleVoice() {
+  if (J.busy) return;
+  if (J.rec) {
+    const rec = J.rec; J.rec = null; setMood("");
+    setStatus(t("Transcrevendo..."), "warn");
+    hint("…");
+    try {
+      const text = (await transcribeBlob(await rec.stop())).trim();
+      if (!text) { setMood(""); setStatus(t("Não entendi nada. Aperte o atalho e tente de novo."), "err"); hint(kbdHint()); return; }
+      addLine("you", text);
+      await ask(text);
+    } catch (e) { setMood(""); setStatus(trText(e.message), "err"); hint(kbdHint()); }
+    return;
+  }
+  stopSpeaking();
+  try {
+    J.rec = await startRecording();
+    setMood("listening");
+    setStatus(t("Ouvindo... aperte o atalho de novo para enviar"), "err");
+    hint(kbdHint());
+  } catch (e) { J.rec = null; setMood(""); setStatus(t("Microfone indisponível: {e}", { e: e.message }), "err"); }
+}
+const kbdHint = () => `${esc(t("Aperte o atalho de novo para enviar · Esc fecha"))}`;
+
+// primeira vez, sem modelo leve: espera o download terminar e refaz a pergunta sozinho
+async function downloadLoop(text) {
+  setMood("listening");
+  for (let i = 0; i < 720; i++) {  // ate ~24 min (o download pode ser de ~2,5 GB)
+    await new Promise(r => setTimeout(r, 2000));
+    let st; try { st = await api("/api/status"); } catch { continue; }
+    const j = st.jarvis || {};
+    if (j.downloading) setStatus(t("Baixando o modelo leve do assistente ({p}%)...", { p: j.downloading }), "warn");
+    else if (!j.downloading && (j.model || j.state === "ready")) { await ask(text); return; }
+    else if (j.state !== "loading") { setStatus(t("Download do modelo leve não terminou. Aperte o atalho para tentar de novo."), "err"); hint(kbdHint()); return; }
+  }
+  setStatus(t("O download demorou demais. Aperte o atalho para tentar de novo."), "err"); hint(kbdHint());
+}
+
+async function ask(text) {
+  J.busy = true; J.abort = new AbortController();
+  setMood("thinking");
+  setStatus(t("Pensando..."), "warn");
+  const st = J.status?.settings || {};
+  const msg = { role: "assistant", content: "" };
+  let spoken = false;
+  try {
+    await streamChat({ text, history: J.history, model: jarvisModel(J.status) || undefined,
+      device: st.jarvis_device === "cpu" ? "cpu" : "gpu", temperature: 0.6, max_tokens: 500 },
+      J.abort.signal, j => {
+        if (j.engine) {
+          if (j.engine.stage === "loading") setStatus(t("⏳ Carregando {name}...", { name: j.engine.model }), "warn");
+          return;
+        }
+        const d = j.choices?.[0]?.delta || {};
+        if (d.content) {
+          msg.content += d.content;
+          // fala enquanto escreve: começa a ler na primeira frase completa
+          if (J.speak && !spoken && /[.!?…]\s/.test(msg.content)) { spoken = true; speakText(msg.content); setMood("speaking"); }
+        }
+      }, "/api/jarvis/ask");
+  } catch (e) {
+    if (e.name !== "AbortError") {
+      // modelo leve ainda baixando na primeira vez: mostra o progresso e tenta de novo sozinho
+      const m = /(\d+)%/.exec(e.message || "");
+      if (m) {
+        setStatus(t("Baixando o modelo leve ({p}%)...", { p: m[1] }), "warn");
+        J.busy = false; J.abort = null;
+        downloadLoop(text);
+        return;
+      }
+      setStatus(trText(e.message), "err");
+    }
+  }
+  J.busy = false; J.abort = null;
+  const answer = splitThink(msg).content.trim();
+  if (answer) {
+    J.history.push({ role: "user", content: text }, { role: "assistant", content: answer });
+    J.history = J.history.slice(-16);
+    addLine("bot", answer);
+    if (J.speak && !spoken) speakText(answer);
+    setMood(J.speak ? "speaking" : "");
+    if (J.speak) { const id = setInterval(() => { if (!speechSynthesis.speaking) { clearInterval(id); if (!J.rec && !J.busy) setMood(""); } }, 400); }
+    else if (!J.rec) setMood("");
+    setStatus(t("Pronto. Aperte o atalho para falar de novo"), "ok");
+  } else if (!J.rec) setMood("");
+  hint(kbdHint());
+  refresh();
+}
+
+function setSpeak(on) {
+  J.speak = on; try { localStorage.setItem("jarvisSpeak", on ? "1" : "0"); } catch {}
+  $("#speakBtn").textContent = on ? "🔊" : "🔇"; $("#speakBtn").classList.toggle("on", on);
+  if (!on) stopSpeaking();
+}
+function newConversation() { J.history = []; clearLines(); refresh(); }
+function openInApp() { desktop.openMain?.(""); }
+function closeJarvis() { stopSpeaking(); if (J.rec) { try { J.rec.stop(); } catch {} J.rec = null; } desktop.hideJarvis?.(); }
+
+async function greet() {
+  if (J.greeted) return;
+  J.greeted = true;
+  try {
+    const { text } = await api("/api/jarvis/greet");
+    if (text && J.speak) { speakText(text); addLine("bot", text); }
+  } catch { /* sem saudação: sem problema */ }
+}
+
+$("#speakBtn").onclick = () => { setSpeak(!J.speak); };
+$("#closeBtn").onclick = closeJarvis;
+$("#newBtn").onclick = newConversation;
+$("#openBtn").onclick = openInApp;
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); closeJarvis(); }
+  else if ((e.ctrlKey || e.altKey) && e.key.toLowerCase() === "m") { e.preventDefault(); toggleVoice(); }
+});
+desktop.onJarvisShow?.(() => { refresh(); greet(); if (!J.rec && !J.busy) toggleVoice(); });
+
+setSpeak(J.speak); refresh(); hint(kbdHint()); resize();
+</script>
+</body>
+</html>

@@ -1355,7 +1355,8 @@ const NUM_FIELDS = ["temperature", "top_p", "top_k", "min_p", "repeat_penalty", 
 const DEFAULTS = { system_prompt: "", temperature: 0.7, top_p: 0.95, top_k: 40, min_p: 0.05, repeat_penalty: 1.0, max_tokens: 0,
   ctx_size: 8192, gpu_layers: 999, kv_cache: "f16", cpu_percent: 0, backend: "auto", extra_args: "", search_provider: "duckduckgo",
   search_region: "br-pt", search_results: 4, auto_load: true, agent_confirm_commands: true, agent_confirm_writes: false,
-  agent_max_steps: 150, quick_model: "", quick_device: "gpu", quick_keep_loaded: true, vram_guard: true, rea_codex: true, mode_switch: true, api_enabled: false, api_port: 11434, api_require_key: false, reply_language: "auto", auto_summarize: true, use_recommended: true, extra_idle_minutes: 10, whisper_language: "auto", image_steps: 0, image_enhance: true, image_offload: true, image_unload_llm: false };
+  agent_max_steps: 150, quick_model: "", quick_device: "gpu", quick_keep_loaded: true, vram_guard: true, rea_codex: true, mode_switch: true, api_enabled: false, api_port: 11434, api_require_key: false, reply_language: "auto", auto_summarize: true, use_recommended: true, extra_idle_minutes: 10, whisper_language: "auto", image_steps: 0, image_enhance: true, image_offload: true, image_unload_llm: false,
+  jarvis_model: "", jarvis_device: "gpu", jarvis_keep_loaded: true, jarvis_idle_minutes: 15, jarvis_speak: true, jarvis_greet: true, jarvis_history: 8, jarvis_instructions: "", jarvis_max_sentences: 3 };
 function cpuLabel() {
   const pct = +$("#cpuRange").value; const n = S.status?.gpu?.cpu_count || 0;
   $("#cpuLabel").textContent = pct ? t("{pct}% · {n} de {total} threads", { pct, n: Math.max(1, Math.round(n * pct / 100)), total: n }) : t("Automático ({n} threads no PC)", { n });
@@ -1365,6 +1366,16 @@ function fillQuickModels() {
   const cur = S.status.settings.quick_model || "";
   $("#quickModelSelect").innerHTML = '<option value="">O mesmo modelo principal do app</option>' +
     S.status.models.map(m => `<option value="${esc(m.path)}" ${m.path === cur ? "selected" : ""}>${esc(m.name)} (${fmtSize(m.size)})</option>`).join("");
+  fillJarvisModels();
+}
+function fillJarvisModels() {
+  if (!$("#jarvisModelSelect")) return;
+  const cur = S.status.settings.jarvis_model || "";
+  // modelos leves (4B a 9B) primeiro: sao os indicados para o assistente de voz
+  const light = m => /(^|[-_.])\d+(\.\d+)?b([-_.]|$)/i.test(m.path) && !/mmproj|embed|vision|vl\b|r1\b|qwq|thinking/i.test(m.path);
+  const models = [...S.status.models].sort((a, b) => Number(light(b)) - Number(light(a)) || a.path.localeCompare(b.path));
+  $("#jarvisModelSelect").innerHTML = '<option value="">Automático (o mais leve que você tem; baixa um 4B se não houver)</option>' +
+    models.map(m => `<option value="${esc(m.path)}" ${m.path === cur ? "selected" : ""}>${esc(m.name)} (${fmtSize(m.size)})${light(m) ? " · leve" : ""}</option>`).join("");
 }
 function fillSettings(src = S.status.settings) {
   fillQuickModels();
@@ -1434,6 +1445,14 @@ async function initDesktopSettings() {
     const r = await desktop.setScreenHotkey($("#screenHotkeyInput").value);
     toast(r.ok ? t("Atalho salvo: {k}", { k: r.hotkey }) : t("Esse atalho já está em uso por outro programa. Tente outro."), 4000);
     if (!r.ok) $("#screenHotkeyInput").value = r.hotkey;
+  };
+  // atalho do assistente de voz (Jarvis)
+  $("#jarvisHotkeyInput").value = cfg.jarvisHotkey || "";
+  $("#jarvisHotkeyInput").onkeydown = recordKeys;
+  $("#jarvisHotkeySave").onclick = async () => {
+    const r = await desktop.setJarvisHotkey($("#jarvisHotkeyInput").value);
+    toast(r.ok ? t("Atalho salvo: {k}", { k: r.hotkey }) : t("Esse atalho já está em uso por outro programa. Tente outro."), 4000);
+    if (!r.ok) $("#jarvisHotkeyInput").value = r.hotkey;
   };
   // vozes do Windows para ler as respostas
   const fillVoices = () => {

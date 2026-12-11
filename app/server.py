@@ -31,6 +31,7 @@ from pathlib import Path
 
 import agent
 import agents
+import jarvis
 import kb
 import mcp
 import modelsettings
@@ -103,6 +104,16 @@ DEFAULT_SETTINGS = {
     "quick_model": "",  # modelo da pergunta rapida ("" = o principal)
     "quick_device": "gpu",  # onde roda o modelo da pergunta rapida: gpu | cpu ("auto" antigo = gpu)
     "quick_keep_loaded": True,
+    # Jarvis (assistente de voz por atalho)
+    "jarvis_model": "",  # modelo do assistente de voz ("" = o mesmo da pergunta rapida)
+    "jarvis_device": "gpu",  # gpu | cpu
+    "jarvis_keep_loaded": True,  # manter carregado em segundo plano
+    "jarvis_idle_minutes": 15,  # descarregar apos X min sem uso (0 = nunca)
+    "jarvis_speak": True,  # ler as respostas em voz alta
+    "jarvis_greet": True,  # dizer "boa noite, Jarvis à escua" ao abrir
+    "jarvis_history": 8,  # quantas mensagens do historico vao para o modelo
+    "jarvis_instructions": "",  # instrucoes extras da personalidade do assistente ("")
+    "jarvis_max_sentences": 3,  # maximo de frases por resposta falada (0 = sem limite)
     "vram_guard": True,
     "rea_codex": True,
     "mode_models": {},  # modelo predefinido de cada modo: {"chat": ..., "codex": ..., "agents": ...} ("" = o carregado)
@@ -999,15 +1010,70 @@ class EnginePool:
 
     @staticmethod
     def kept_model():
-        """Modelo da pergunta rapida que deve ficar sempre carregado ("" se nenhum)."""
+        """Modelos que ficam sempre carregados: o da pergunta rapida e o do assistente de voz ("" se nenhum)."""
         s = load_settings()
-        return s.get("quick_model", "") if s.get("quick_keep_loaded") else ""
+        kept = []
+        if s.get("quick_model") and s.get("quick_keep_loaded"):
+            kept.append(s["quick_model"])
+        jm = jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]
+        if jm and s.get("jarvis_keep_loaded") and jm not in kept:
+            kept.append(jm)
+        return kept
+
+    def jarvis_status(self):
+        s = load_settings()
+        model = jarvis_model(s)
+        # sem configuracao explicita, o assistente usa o modelo leve ja baixado (ou baixa um na primeira vez)
+        if not model:
+            model = (jarvis.light_models(list_models()) or [""])[0]
+        e = next((e for (m, d), e in self.extra.items() if m == model and e.state in ("ready", "loading")), None)
+        if not e and model == ENGINE_PROC.model and ENGINE_PROC.state in ("ready", "loading"):
+            e = ENGINE_PROC
+        loading = getattr(self, "_jarvis_loading", False) and not getattr(self, "_jarvis_cancel", False)
+        state = e.state if e else ("loading" if loading else "stopped")
+        # download automatico do modelo leve em andamento (primeira vez, sem modelo nenhum)
+        dl = ""
+        if not model:
+            task = jarvis._download_task()
+            if task and task["status"] == "running":
+                dl = f"{round(100 * task['done'] / task['total']) if task.get('total') else 0}%"
+        return {"model": model, "name": model_display(model) if model else "", "keep": bool(s.get("jarvis_keep_loaded")),
+                "device": jarvis_device(s), "state": state, "on": e.device if e else "", "downloading": dl,
+                "speak": bool(s.get("jarvis_speak", True)), "greet": bool(s.get("jarvis_greet", True)),
+                "error": getattr(self, "jarvis_error", "")}
+
+    def load_jarvis(self):
+        """Carrega o modelo do assistente de voz em segundo plano (se houver e ainda nao estiver carregado)."""
+        s = load_settings()
+        model = jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]
+        if not model or getattr(self, "_jarvis_loading", False):
+            return
+        if not (MODELS / model).is_file() or not installed_backends():
+            return
+        if self.jarvis_status()["state"] in ("ready", "loading"):
+            return
+
+        def run():
+            self._jarvis_loading, self._jarvis_cancel, self.jarvis_error = True, False, ""
+            for _ in range(600):  # o principal carrega primeiro (prioridade na VRAM)
+                if ENGINE_PROC.state != "loading":
+                    break
+                time.sleep(0.5)
+            try:
+                self.release(self.acquire(model, s, None, jarvis_device(s)))
+            except (RuntimeError, ValueError, OSError) as e:
+                if not self._jarvis_cancel:  # descarregado de proposito no meio da carga: nao e erro
+                    self.jarvis_error = str(e)
+            finally:
+                self._jarvis_loading = False
+        threading.Thread(target=run, daemon=True).start()
 
     def make_room_for_main(self, model_rel):
         """Antes de carregar o principal na GPU, descarrega extras da GPU se ele nao couber junto."""
         need = model_bytes(model_rel)
+        kept = self.kept_model()
         with self.lock:
-            for key, e in sorted(self.extra.items(), key=lambda kv: (kv[0][0] == self.kept_model(), kv[1].last_used)):
+            for key, e in sorted(self.extra.items(), key=lambda kv: (kv[0][0] not in kept, kv[1].last_used)):
                 if self._used("gpu") + need + self.OVERHEAD <= self._capacity("gpu"):
                     break
                 if e.busy == 0 and e.device == "gpu" and key[0] != model_rel:
@@ -1016,9 +1082,9 @@ class EnginePool:
 
     def _make_room(self, device, need):
         """Descarrega extras do dispositivo (do menos usado para o mais usado) ate o novo modelo caber.
-        O modelo mantido da pergunta rapida e o ultimo a sair."""
+        Os modelos mantidos (pergunta rapida e assistente de voz) sao os ultimos a sair."""
         kept = self.kept_model()
-        for key, e in sorted(self.extra.items(), key=lambda kv: (kv[0][0] == kept, kv[1].last_used)):
+        for key, e in sorted(self.extra.items(), key=lambda kv: (kv[0][0] not in kept, kv[1].last_used)):
             if self._fits(device, need):
                 break
             if e.busy == 0 and e.device == device:
@@ -1092,8 +1158,9 @@ class EnginePool:
         eng.last_used = time.time()
 
     def stop_except(self, keep_model=""):
+        keep = keep_model if isinstance(keep_model, (list, tuple, set)) else (keep_model,)
         with self.lock:
-            for key in [k for k in list(self.extra) if k[0] != keep_model and self.extra[k].busy == 0]:
+            for key in [k for k in list(self.extra) if k[0] not in keep and self.extra[k].busy == 0]:
                 e = self.extra.pop(key, None)
                 if e:
                     e.stop()
@@ -1162,22 +1229,43 @@ class EnginePool:
     def _reaper(self):
         while True:
             time.sleep(30)
+            s = load_settings()
             if self.kept_model() and not getattr(self, "quick_error", ""):
                 self.load_quick()  # volta a carregar se foi descarregado (ex.: para abrir espaco ao principal)
-            limit = int(load_settings().get("extra_idle_minutes") or 0) * 60
-            if limit <= 0:
-                continue
+            if (jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]) and s.get("jarvis_keep_loaded") and not getattr(self, "jarvis_error", ""):
+                self.load_jarvis()  # idem para o assistente de voz
+            # download automatico do modelo leve terminou: o reaper dos extras ja carrega o assistente
+            # (kept_model -> load_jarvis), pois jarvis_model cai no quick_model quando este existe
+            # o modelo do assistente de voz sai depois do proprio tempo de ociosidade dele
+            jlimit = int(s.get("jarvis_idle_minutes") or 0) * 60
+            limit = int(s.get("extra_idle_minutes") or 0) * 60
             kept = self.kept_model()
+            jm = jarvis_model(s)
             with self.lock:
                 for key, e in list(self.extra.items()):
-                    if e.busy == 0 and time.time() - e.last_used > limit and key[0] != kept:
-                        e.stop()
-                        self.extra.pop(key, None)
+                    if e.busy or key[0] in kept:
+                        continue
+                    lim = jlimit if key[0] == jm else limit
+                    if lim <= 0 or time.time() - e.last_used <= lim:
+                        continue
+                    e.stop()
+                    self.extra.pop(key, None)
 
 
 def quick_device(s):
     """Onde roda o modelo da pergunta rapida: GPU, a menos que o usuario escolha CPU."""
     return "cpu" if s.get("quick_device") == "cpu" else "gpu"
+
+
+def jarvis_model(s=None):
+    """Modelo do assistente de voz: o escolhido ou, sem ele, o da pergunta rapida."""
+    s = s or load_settings()
+    return s.get("jarvis_model") or s.get("quick_model", "")
+
+
+def jarvis_device(s):
+    """Onde roda o modelo do assistente de voz: GPU, a menos que o usuario escolha CPU."""
+    return "cpu" if s.get("jarvis_device") == "cpu" else "gpu"
 
 
 class _PoolLease:
@@ -2276,9 +2364,16 @@ def watch_parent():
     threading.Thread(target=wait, daemon=True).start()
 
 
+def jarvis_greet():
+    """Saudacao falada quando o assistente de voz e aberto ("" se o usuario desligou)."""
+    s = load_settings()
+    return jarvis.jarvis_greeting(s) if s.get("jarvis_greet", True) else ""
+
+
 def auto_load():
     s = load_settings()
-    if s.get("quick_keep_loaded") and s.get("quick_model"):
+    if (s.get("quick_keep_loaded") and s.get("quick_model")) or (jarvis_model(s) and s.get("jarvis_keep_loaded")) or \
+            (s.get("jarvis_keep_loaded") and jarvis.light_models(list_models())):
         def later():
             for _ in range(240):  # espera o principal terminar de carregar (ele tem prioridade na VRAM)
                 if ENGINE_PROC.state != "loading":
@@ -2286,6 +2381,7 @@ def auto_load():
                 time.sleep(0.5)
             time.sleep(2)
             POOL.load_quick()
+            POOL.load_jarvis()
         threading.Thread(target=later, daemon=True).start()
     if s.get("auto_load") and s.get("last_model") and installed_backends() and (MODELS / s["last_model"]).is_file():
         try:

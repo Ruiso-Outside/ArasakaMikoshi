@@ -16,7 +16,7 @@ const CONFIG_FILE = path.join(app.getPath("userData"), "config.json");
 const LOG_FILE = path.join(app.getPath("userData"), "server.log");
 const QUICK_W = 720;
 
-let mainWin = null, quickWin = null, tray = null, server = null;
+let mainWin = null, quickWin = null, jarvisWin = null, tray = null, server = null;
 
 // ------------------------------------------------------------------ idioma (bandeja, avisos e janelas do sistema)
 // O idioma vem das Configurações do app (settings.language); antes do servidor subir, usa o do Windows.
@@ -87,7 +87,7 @@ function tm(key, vars) {
   return s;
 }
 let quitting = false, quickPinned = false, quickHiddenAt = 0, trayHintShown = false;
-let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", autoStart: true, quickHideOnBlur: true };
+let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", jarvisHotkey: "Ctrl+Alt+J", autoStart: true, quickHideOnBlur: true };
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
@@ -333,6 +333,31 @@ function toggleQuick() {
   if (quickWin?.isVisible() && quickWin.isFocused()) hideQuick(); else showQuick();
 }
 
+// ------------------------------------------------------------------ assistente de voz (Jarvis)
+const JARVIS_W = 460;
+function createJarvis() {
+  jarvisWin = new BrowserWindow({ width: JARVIS_W, height: 120, show: false, frame: false, transparent: true, resizable: false,
+    alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, maximizable: false, minimizable: false,
+    hasShadow: false, title: "Assistente de voz", icon: ICON, webPreferences: prefs });
+  jarvisWin.setAlwaysOnTop(true, "floating");
+  guardLinks(jarvisWin);
+  jarvisWin.loadURL(BASE + "/jarvis.html");
+  watchWindow(jarvisWin, "assistente de voz");
+}
+
+function showJarvis() {
+  if (!jarvisWin) createJarvis();
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const [, h] = jarvisWin.getSize();
+  jarvisWin.setBounds({ x: Math.round(d.x + (d.width - JARVIS_W) / 2), y: Math.round(d.y + d.height - h - 28), width: JARVIS_W, height: h });
+  jarvisWin.show(); jarvisWin.focus();
+  jarvisWin.webContents.send("jarvis-show");
+}
+
+function hideJarvis() {
+  if (jarvisWin?.isVisible()) jarvisWin.hide();
+}
+
 // ------------------------------------------------------------------ atalho global
 const prettyKey = k => k.replace(/Space/g, "Espaço").replace(/CommandOrControl|Control/g, "Ctrl");
 function toAccelerator(k) {
@@ -345,6 +370,16 @@ function registerHotkey(k, fn = toggleQuick) {
 function voiceShortcut() {
   if (!quickWin?.isVisible()) showQuick();
   quickWin.webContents.send("quick-voice");
+}
+// atalho do assistente de voz (Jarvis): janela flutuante que conversa por voz em qualquer lugar
+function jarvisShortcut() {
+  if (!jarvisWin) createJarvis();
+  if (jarvisWin.isVisible() && jarvisWin.isFocused()) { hideJarvis(); return; }
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const [, h] = jarvisWin.getSize();
+  jarvisWin.setBounds({ x: Math.round(d.x + (d.width - JARVIS_W) / 2), y: Math.round(d.y + d.height - h - 28), width: JARVIS_W, height: h });
+  jarvisWin.show(); jarvisWin.focus();
+  jarvisWin.webContents.send("jarvis-show");
 }
 
 // contexto da tela: captura o monitor onde está o mouse (sem a janela da pergunta rápida)
@@ -472,6 +507,13 @@ ipcMain.handle("set-voice-hotkey", (_e, k) => {
   if (registerHotkey(k, voiceShortcut)) { config.voiceHotkey = k; saveConfig(); return { ok: true, hotkey: k }; }
   registerHotkey(config.voiceHotkey, voiceShortcut);
   return { ok: false, hotkey: config.voiceHotkey };
+});
+ipcMain.handle("set-jarvis-hotkey", (_e, k) => {
+  if (!k || k === config.jarvisHotkey) return { ok: true, hotkey: config.jarvisHotkey };
+  try { globalShortcut.unregister(toAccelerator(config.jarvisHotkey)); } catch {}
+  if (registerHotkey(k, jarvisShortcut)) { config.jarvisHotkey = k; saveConfig(); return { ok: true, hotkey: k }; }
+  registerHotkey(config.jarvisHotkey, jarvisShortcut);
+  return { ok: false, hotkey: config.jarvisHotkey };
 });
 ipcMain.handle("set-option", (_e, key, value) => { if (["autoStart", "quickHideOnBlur"].includes(key)) setOption(key, !!value); });
 ipcMain.handle("choose-home", async () => {
@@ -711,6 +753,7 @@ app.whenReady().then(async () => {
   }
   registerHotkey(config.voiceHotkey, voiceShortcut);
   registerHotkey(config.screenHotkey, screenShortcut);
+  registerHotkey(config.jarvisHotkey, jarvisShortcut);
   diag(`app iniciado (versão ${app.getVersion()})`);
   createQuick();
   initUpdater();
