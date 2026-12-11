@@ -55,6 +55,7 @@ MODELS = ROOT / "models"
 ENGINE = ROOT / "engine"
 DATA = ROOT / "data"
 CHATS = DATA / "chats"
+CGROUPS = DATA / "cgroups"  # grupos de conversas: cada um guarda um contexto base para as conversas criadas nele
 SETTINGS_FILE = DATA / "settings.json"
 STATS_FILE = DATA / "stats.json"
 MMPROJ_FILE = DATA / "mmproj.json"
@@ -75,7 +76,7 @@ EMBED_CTX = 8192  # contexto do motor de embeddings (bases de conhecimento)
 EXTRA_CTX = 16384  # contexto automatico dos modelos extras e dos que nao cabem na placa
 BENCH_FILE = DATA / "bench.json"  # medidas do Otimizar, por modelo
 
-for d in (MODELS, ENGINE, CHATS):
+for d in (MODELS, ENGINE, CHATS, CGROUPS):
     d.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS = {
@@ -1681,6 +1682,57 @@ def list_chats():
     return sorted(out, key=lambda c: c["updated"], reverse=True)
 
 
+# ---------------------------------------------------------------- grupos de conversas (contexto base salvo)
+
+def list_cgroups():
+    """Grupos de conversas, do mais recente para o mais antigo. Cada um tem um contexto base
+    que vai junto em toda conversa criada nele."""
+    out = []
+    try:
+        entries = [e for e in os.scandir(CGROUPS) if e.name.endswith(".json")]
+    except OSError:
+        return []
+    for e in entries:
+        try:
+            g = json.loads(Path(e.path).read_text("utf-8"))
+            out.append({"id": g["id"], "name": g.get("name", ""), "context": g.get("context", ""),
+                        "kb": g.get("kb", ""), "created": g.get("created", 0), "updated": g.get("updated", 0)})
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return sorted(out, key=lambda g: g["updated"] or g["created"], reverse=True)
+
+
+def save_cgroup(b):
+    """Cria ou substitui um grupo. O contexto base sai na hora (nao precisa salvar a conversa)."""
+    gid = b.get("id") or uuid.uuid4().hex[:12]
+    if not ID_RE.match(gid):
+        raise ValueError("id invalido")
+    if not str(b.get("name") or "").strip():
+        raise ValueError("Dê um nome ao grupo.")
+    old = {}
+    f = CGROUPS / f"{gid}.json"
+    if f.exists():
+        try:
+            old = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            old = {}
+    g = {"id": gid, "name": str(b["name"]).strip()[:80], "context": str(b.get("context") or "")[:100000],
+         "kb": str(b.get("kb") or ""), "created": old.get("created") or time.time(), "updated": time.time()}
+    f.write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
+    return g
+
+
+def cgroup_context(gid):
+    """Contexto base de um grupo ("") — usado no servidor quando o front nao manda."""
+    f = CGROUPS / f"{gid}.json"
+    if not f.exists():
+        return ""
+    try:
+        return str(json.loads(f.read_text("utf-8")).get("context") or "")
+    except (OSError, ValueError):
+        return ""
+
+
 # ---------------------------------------------------------------- anexos -> mensagens do modelo
 
 IMG_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
@@ -1809,6 +1861,8 @@ def build_backup(dest, with_files):
         z.writestr("settings.json", json.dumps(s, ensure_ascii=False, indent=1))
         if agents.FILE.exists():
             z.write(agents.FILE, "agents.json")
+        for f in sorted(CGROUPS.glob("*.json")):
+            z.write(f, f"cgroups/{f.name}")
         z.writestr("manifest.json", json.dumps({"app": BACKUP_APP, "format": BACKUP_FORMAT, "created": time.time(),
                                                 "chats": len(chats), "files": n_files}, indent=1))
 
@@ -1850,6 +1904,19 @@ def restore_backup(src, with_settings=False):
                 with z.open(name) as fsrc, open(media.UPLOADS / m.group(1), "wb") as fdst:
                     shutil.copyfileobj(fsrc, fdst)
                 files += 1
+            m = re.match(r"^cgroups/([A-Za-z0-9_-]{1,64})\.json$", name)
+            if m:
+                try:
+                    g = json.loads(z.read(name).decode("utf-8"))
+                except ValueError:
+                    continue
+                if not ID_RE.match(str(g.get("id") or m.group(1))):
+                    continue
+                g["id"] = m.group(1)
+                dest = CGROUPS / f"{m.group(1)}.json"
+                if not dest.exists() or float(g.get("updated") or 0) > float(
+                        (json.loads(dest.read_text("utf-8")) if dest.exists() else {}).get("updated") or 0):
+                    dest.write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
         if with_settings and "settings.json" in z.namelist():
             try:
                 s = json.loads(z.read("settings.json"))
@@ -1997,6 +2064,8 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
             route = routes.POST_ROUTES.get(p)  # rotas exatas: tabela no fim da classe
             if route:
                 return route(self, p, b)
+            if p == "/api/cgroups":
+                return self.send_json(save_cgroup(b))
             if p.startswith("/api/train/"):
                 return self.train_post(p, b)
             return self.send_json({"error": "rota desconhecida"}, 404)
@@ -2076,7 +2145,19 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
                     pass
                 f.unlink()
             return self.send_json({"ok": True})
-        self.send_json({"error": "rota desconhecida"}, 404)
+        if p.startswith("/api/cgroups/"):
+            gid = p.rsplit("/", 1)[-1]
+            if ID_RE.match(gid):
+                (CGROUPS / f"{gid}.json").unlink(missing_ok=True)  # as conversas do grupo continuam existindo
+            return self.send_json({"ok": True})
+        # rota desconhecida: descarta um corpo enviado para nao quebrar a conexao
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= self.MAX_JSON:
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
+        return self.send_json({"error": "rota desconhecida"}, 404)
 
 # ---------------------------------------------------------------- estudio de treino
 

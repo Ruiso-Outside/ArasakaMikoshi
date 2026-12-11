@@ -141,6 +141,9 @@ class ApiRoutes:
     def get_api_chats(self, p, q):
         return self.send_json(S.list_chats())
 
+    def get_api_cgroups(self, p, q):
+        return self.send_json(S.list_cgroups())
+
     def get_api_hf_search(self, p, q):
         term = q.get("q", [""])[0]
         res = S.get_json("https://huggingface.co/api/models?" + urllib.parse.urlencode(
@@ -469,6 +472,7 @@ GET_ROUTES = {
     "/api/backup": ApiRoutes.get_api_backup,
     "/api/media": ApiRoutes.get_api_media,
     "/api/chats": ApiRoutes.get_api_chats,
+    "/api/cgroups": ApiRoutes.get_api_cgroups,
     "/api/hf/search": ApiRoutes.get_api_hf_search,
     "/api/hf/files": ApiRoutes.get_api_hf_files,
 }

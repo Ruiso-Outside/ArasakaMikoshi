@@ -487,6 +487,13 @@ class ChatRoutes:
                 if ag["web"]:
                     b["web"] = True
             messages = S.with_reply_rule(S.build_history(msgs, eng.modalities))
+            # contexto base do grupo da conversa (se o front nao mandou, le do disco)
+            gc = str(b.get("group_context") or "") or (S.cgroup_context(b.get("group_id", "")) if b.get("group_id") else "")
+            if gc.strip():
+                block = {"role": "system",
+                         "content": f"Contexto base deste trabalho (vale para toda a conversa; use como conhecimento):\n{gc.strip()}"}
+                messages = [messages[0], block] + messages[1:] if messages and messages[0].get("role") == "system" \
+                    else [block] + messages
             kid = (ag or {}).get("kb") or b.get("kb")
             original = messages
             if kid:

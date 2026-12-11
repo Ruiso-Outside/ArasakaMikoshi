@@ -31,7 +31,7 @@
     </div>
   </nav>
   <aside id="sidebar">
-    <div class="side-head"><b>Conversas</b><span class="spacer"></span><button id="newChat" class="btn small primary" title="Nova conversa (Ctrl+N)">+ Nova</button></div>
+    <div class="side-head"><b>Conversas</b><span class="spacer"></span><button id="newGroup" class="icon-btn" title="Grupos de conversas: contexto base salvo que toda conversa do grupo já começa com ele">📁</button><button id="newChat" class="btn small primary" title="Nova conversa (Ctrl+N)">+ Nova</button></div>
     <input id="chatSearch" class="input" placeholder="Buscar conversas...">
     <nav id="chatList"></nav>
   </aside>
@@ -580,6 +580,36 @@
         <p id="restoreResult" class="small-note"></p>
       </div>
       <p class="muted small-note">Os modelos não entram no backup (são arquivos grandes que podem ser baixados de novo). Tokens e chaves de API também ficam de fora.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Grupos de conversas -->
+<div class="modal" id="cgroupModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3>📁 Grupos de conversas</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="muted small-note">Um grupo guarda um <b>contexto base</b> (ex.: o aprendizado sobre a engine, convenções do projeto, regras do time). Toda conversa criada dentro de um grupo já começa com esse contexto — e ele é reaplicado em cada pedido, mesmo depois de a conversa ser resumida. Grupos também podem escolher uma base RAG padrão.</p>
+      <div class="row between"><b>Seus grupos</b><button class="btn small" id="cgNew">+ Novo grupo</button></div>
+      <div id="cgList" class="list"></div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="cgroupEditModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="cgEditTitle">Novo grupo</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <label class="sp-field">Nome
+        <input class="input" id="cgName" placeholder="Ex.: Arasaka Construct, Projeto X...">
+      </label>
+      <label class="sp-field">Contexto base <small class="muted">— o que a IA precisa saber em toda conversa deste grupo (sobre a engine, o projeto, convenções...)</small>
+        <textarea class="input" id="cgContext" rows="12" placeholder="Ex.:&#10;Este projeto usa a engine Arasaka Construct 0.26.&#10;- Personagens são criados com spawn(...) e scripts Luau em assets/scripts&#10;- Sempre rode check_code antes de run_game&#10;- Convenção de nomes: ..."></textarea>
+      </label>
+      <label class="sp-field">Base RAG padrão (opcional)
+        <select class="input" id="cgKb"><option value="">Nenhuma</option></select>
+      </label>
+      <p class="muted small-note" id="cgHint"></p>
+      <div class="row end"><button class="btn primary" id="cgSave">Salvar grupo</button></div>
     </div>
   </div>
 </div>

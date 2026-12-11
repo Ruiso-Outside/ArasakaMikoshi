@@ -41,7 +41,7 @@ async function main() {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const env = { ...process.env, LLM_HOME: home, LLM_PORT: String(port), PYTHONIOENCODING: "utf-8",
-    MIKOSHI_NO_CONSTRUCT: "1", ARASAKA_CONSTRUCT_EDITOR: path.join(home, "sem-construct") };
+    MIKOSHI_NO_CONSTRUCT: "1", ARASAKA_CONSTRUCT_EDITOR: path.join(home, "sem-construct"), PIPHIN_TOOLS_URL: "" };
   delete env.LLM_PARENT_PID; delete env.ELECTRON_RUN_AS_NODE;
   server = spawn(PY, [path.join(ROOT, "tests", "run_server.py")], { env, stdio: ["ignore", "pipe", "pipe"] });
   let log = ""; server.stdout.on("data", d => log += d); server.stderr.on("data", d => log += d);
@@ -94,6 +94,25 @@ async function main() {
   await js(`document.querySelector("#newChat").click()`);
   if (await js(`document.querySelectorAll(".msg").length`)) fail("Nova conversa não limpou a tela");
   step("nova conversa");
+  const say = text => js(`(() => { const i = document.querySelector("#input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input"));
+    document.querySelector("#sendBtn").click(); })()`);
+
+  // grupos de conversas: cria um grupo com contexto base e uma conversa dentro dele
+  await js(`document.querySelector("#newGroup").click()`);
+  if (!(await js(`document.querySelector("#cgroupModal").classList.contains("open")`))) fail("Grupos não abriu");
+  await js(`document.querySelector("#cgNew").click()`);
+  await js(`(() => { document.querySelector("#cgName").value = "Engine de teste";
+    document.querySelector("#cgContext").value = "A engine usa o sistema Z."; })()`);
+  await js(`document.querySelector("#cgSave").click()`);
+  await waitFor(() => js(`S.cgroups.length === 1 && S.cgroups[0].name === "Engine de teste"`), "o grupo salvar");
+  await js(`document.querySelector("#cgroupModal [data-close]").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+  await js(`document.querySelector("#newGroup").click()`);
+  await js(`document.querySelector("#cgList [data-cgnew]").click()`);
+  await waitFor(() => js(`S.cgActive === S.cgroups[0].id`), "a conversa nova marcar o grupo");
+  await say("oi do grupo");
+  await waitFor(() => js(`!S.generating && S.chat?.group_id`), "a conversa responder dentro do grupo");
+  if (!(await js(`document.querySelector("#chatList").innerText.includes("Engine de teste")`))) fail("o grupo não aparece na barra lateral");
+  step("grupos: contexto base salvo e conversa criada dentro do grupo");
 
   // Codex: bate no limite de passos, Continuar até terminar, Parar com o motor ainda lendo o prompt e outra mensagem
   const ws = path.join(home, "projeto"); fs.mkdirSync(ws);
@@ -103,8 +122,7 @@ async function main() {
   await waitFor(() => js(`refreshStatus().then(() => S.status.settings.agent_max_steps === 3)`), "a tela ler o limite de passos");
   await js(`document.querySelector('[data-mode="codex"]').click()`);
   await waitFor(() => js(`S.mode === "codex" && !!S.workspace`), "o modo Codex com a pasta");
-  const say = text => js(`(() => { const i = document.querySelector("#input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input"));
-    document.querySelector("#sendBtn").click(); })()`);
+  await js(`document.querySelector("#newChat").click()`);  // conversa limpa para o teste do Codex (a anterior era do grupo)
   const tools = () => js(`S.chat.messages.at(-1).trace.filter(m => m.role === "tool").length`);
   const last = act => `[...document.querySelectorAll(".msg.assistant")].pop()?.querySelector('[data-act="${act}"]')`;
   await say("faça uma tarefa longa");

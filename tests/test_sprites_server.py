@@ -34,7 +34,8 @@ class SpritesServer(unittest.TestCase):
         cls.port = free_port()
         cls.base = f"http://127.0.0.1:{cls.port}"
         env = dict(os.environ, LLM_HOME=str(cls.home), LLM_PORT=str(cls.port), PYTHONIOENCODING="utf-8", FAKE_SD="1",
-                   ARASAKA_CONSTRUCT_EDITOR=str(TESTS / "fake_construct.py"), ARASAKA_CONSTRUCT_RECENT=str(recent))
+                   ARASAKA_CONSTRUCT_EDITOR=str(TESTS / "fake_construct.py"), ARASAKA_CONSTRUCT_RECENT=str(recent),
+                   PIPHIN_TOOLS_URL="")  # nem os modulos da Central instalados no PC
         env.pop("LLM_PARENT_PID", None)
         cls.proc = subprocess.Popen([sys.executable, str(TESTS / "run_server.py")], env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

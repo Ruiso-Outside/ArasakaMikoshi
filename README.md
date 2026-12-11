@@ -210,6 +210,14 @@ A IA responde com base nos **seus documentos**, sem mandar nada para fora do PC.
 3. No chat (ou no modo 👥 Agentes), escolha a base no **📚** ao lado do 🌐 Web. A resposta cita os trechos como [D1], [D2]; clique para ver o arquivo.
 4. Cada agente também pode ter uma base própria (campo *Base RAG* no editor de agentes).
 
+## Conversas e grupos 📁
+
+Conversas podem viver dentro de **grupos**: cada grupo guarda um **contexto base** (o aprendizado sobre a engine, as convenções do projeto, regras do time...) e uma base RAG opcional.
+- Clique no **📁** na barra lateral (ao lado de "+ Nova") para criar e editar grupos.
+- **"＋ Nova conversa aqui"** cria uma conversa já dentro do grupo: ela começa com o contexto base e o modelo já sabe o que você precisa saber, sem colar nada em cada conversa.
+- O contexto é reaplicado em **todo pedido** da conversa (e sobrevive quando a conversa antiga é resumida para caber no contexto).
+- Excluir o grupo **não apaga** as conversas dele (elas só perdem o contexto base). Grupos entram no backup.
+
 ## Conversas longas
 
 Quando o contexto passa de ~80%, o app **resume a parte antiga da conversa** e continua dali, sem estourar o limite (Configurações → *Resumir a conversa antiga...*). O resumo aparece num divisor recolhível na conversa.

@@ -17,6 +17,9 @@ const S = {
   attachments: [],     // anexos pendentes no compositor
   wsEdit: [],          // pastas do Codex sendo editadas nas Configurações
   doneTasks: new Set(),
+  cgroups: [],         // grupos de conversas (contexto base salvo)
+  cgOpen: new Set(),   // grupos abertos na barra lateral
+  cgActive: "",        // grupo da conversa nova ("" = sem grupo)
 };
 
 // ------------------------------------------------------------------ util
@@ -51,6 +54,7 @@ async function refreshStatus() {
   try {
     S.status = await api("/api/status");
   } catch { $("#statusPill").textContent = "Servidor offline"; $("#statusPill").className = "pill error"; return; }
+  if (!S.cgroups.length) api("/api/cgroups").then(g => { S.cgroups = g; renderChatList(); }).catch(() => {});
   // recarrega o status de mídia quando uma instalação termina
   const finished = S.status.tasks.filter(t => t.status === "done" && !S.doneTasks.has(t.id));
   finished.forEach(t => S.doneTasks.add(t.id));
@@ -271,6 +275,11 @@ async function addWorkspace() {
 }
 
 // ------------------------------------------------------------------ conversas
+function chatGroupName(c) {
+  if (!c.group_id) return "";
+  return (S.cgroups.find(g => g.id === c.group_id) || {}).name || "";
+}
+
 function renderChatList() {
   if (S.renaming) return;
   const list = S.status.chats.filter(c => !S.chatFilter || (c.title || "").toLowerCase().includes(S.chatFilter));
@@ -278,17 +287,53 @@ function renderChatList() {
   const groups = [["Hoje", c => c.updated >= today], ["Últimos 7 dias", c => c.updated >= today - 6 * 86400],
                   ["Últimos 30 dias", c => c.updated >= today - 29 * 86400], ["Mais antigas", () => true]];
   const used = new Set(); let html = "";
+  const chatItem = c =>
+    `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear">
+      ${chatGroupName(c) ? `<span class="cg-dot" title="Grupo: ${esc(chatGroupName(c))}">📁</span>` : ""}<span class="t">${esc(c.title || "Sem título")}</span><button class="x" title="Excluir">✕</button></div>`;
+  // grupos de conversas (contexto base salvo)
+  if (S.cgroups.length) {
+    html += `<div class="chat-group">Grupos</div>`;
+    for (const g of S.cgroups) {
+      const open = S.cgOpen.has(g.id);
+      const inside = list.filter(c => c.group_id === g.id); inside.forEach(c => used.add(c.id));
+      html += `<div class="cg-section">
+        <div class="cg-head ${open ? "open" : ""}" data-cg="${esc(g.id)}" title="${esc(g.name)}${g.context ? " — tem contexto base" : ""}">
+          <span class="arrow">▶</span>📁<span class="nm">${esc(g.name)}</span><span class="n">${inside.length}</span><button class="x" title="Excluir grupo (as conversas continuam)">✕</button></div>
+        <div class="cg-acts"><button data-cgnew="${esc(g.id)}">+ Nova conversa aqui</button><button data-cgedit="${esc(g.id)}">✎ Editar</button></div>`;
+      if (open)
+        html += inside.length ? inside.map(chatItem).join("") : `<div class="cg-empty">Nenhuma conversa neste grupo ainda.</div>`;
+      html += `</div>`;
+    }
+  }
   for (const [label, fn] of groups) {
     const g = list.filter(c => !used.has(c.id) && fn(c)); g.forEach(c => used.add(c.id));
     if (!g.length) continue;
-    html += `<div class="chat-group">${label}</div>` + g.map(c =>
-      `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear">
-        <span class="t">${esc(c.title || "Sem título")}</span><button class="x" title="Excluir">✕</button></div>`).join("");
+    html += `<div class="chat-group">${label}</div>` + g.map(chatItem).join("");
   }
   if ($("#chatList").dataset.sig !== html) { $("#chatList").innerHTML = html; $("#chatList").dataset.sig = html; }
 }
 
 $("#chatList").addEventListener("click", async ev => {
+  const head = ev.target.closest(".cg-head");
+  if (head) {
+    const gid = head.dataset.cg;
+    if (ev.target.classList.contains("x")) {
+      if (!confirm(t("Excluir este grupo? As conversas dele continuam existindo (só perdem o contexto base)."))) return;
+      await api("/api/cgroups/" + gid, { method: "DELETE" });
+      S.cgOpen.delete(gid);
+      S.cgroups = await api("/api/cgroups");
+      return renderChatList();
+    }
+    S.cgOpen.has(gid) ? S.cgOpen.delete(gid) : S.cgOpen.add(gid);
+    return renderChatList();
+  }
+  const cgNew = ev.target.closest("[data-cgnew]");
+  if (cgNew) {
+    if (S.generating) return toast("Aguarde terminar ou clique em Parar.");
+    S.cgActive = cgNew.dataset.cgnew; newChat(); return;
+  }
+  const cgEdit = ev.target.closest("[data-cgedit]");
+  if (cgEdit) return openCgEdit(S.cgroups.find(g => g.id === cgEdit.dataset.cgedit) || null);
   const item = ev.target.closest(".chat-item"); if (!item) return;
   const id = item.dataset.id;
   if (ev.target.classList.contains("x")) {
@@ -322,6 +367,70 @@ function newChat() {
   S.chat = null; renderMessages(); if (S.status) renderChatList(); $("#input").focus();
 }
 $("#newChat").onclick = newChat;
+
+// ------------------------------------------------------------------ grupos de conversas (contexto base salvo)
+function renderCgModal() {
+  const el = $("#cgList");
+  if (!S.cgroups.length) { el.innerHTML = `<p class="muted small-note">Nenhum grupo ainda. Crie o primeiro com “+ Novo grupo”.</p>`; return; }
+  el.innerHTML = S.cgroups.map(g => {
+    const n = S.status?.chats.filter(c => c.group_id === g.id).length || 0;
+    return `<div class="item">
+      <div style="flex:1;min-width:0">
+        <b>📁 ${esc(g.name)}</b> <span class="meta">${n} conversa${n === 1 ? "" : "s"}</span>
+        <small class="muted">${g.context ? esc(g.context.slice(0, 140)) + (g.context.length > 140 ? "…" : "") : "Sem contexto base"}</small>
+        ${g.kb ? `<span class="tag on" title="Base RAG padrão">📚 ${esc((KB.list.find(k => k.id === g.kb) || {}).name || g.kb)}</span>` : ""}
+      </div>
+      <button class="btn small" data-cgnew="${esc(g.id)}">+ Conversa</button>
+      <button class="btn small" data-cgedit="${esc(g.id)}">✎ Editar</button>
+      <button class="btn small danger" data-cgdel="${esc(g.id)}">✕</button>
+    </div>`;
+  }).join("");
+}
+
+function openCgEdit(g) {
+  $("#cgEditTitle").textContent = g ? "Editar grupo" : "Novo grupo";
+  $("#cgName").value = g?.name || "";
+  $("#cgContext").value = g?.context || "";
+  const kbs = KB.list || [];
+  $("#cgKb").innerHTML = `<option value="">Nenhuma</option>` + kbs.map(k => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join("");
+  $("#cgKb").value = g?.kb && kbs.some(k => k.id === g.kb) ? g.kb : "";
+  $("#cgHint").textContent = g ? "" : "Dica: cole aqui o aprendizado sobre a engine, o projeto ou as regras que toda conversa deste grupo deve seguir.";
+  $("#cgroupEditModal").dataset.cg = g?.id || "";
+  openModal("cgroupEditModal");
+  $("#cgName").focus();
+}
+
+$("#newGroup").onclick = () => { openModal("cgroupModal"); renderCgModal(); };
+$("#cgNew").onclick = () => openCgEdit(null);
+$("#cgSave").onclick = async () => {
+  const id = $("#cgroupEditModal").dataset.cg || "";
+  try {
+    const g = await api("/api/cgroups", { method: "POST", body: { id, name: $("#cgName").value, context: $("#cgContext").value, kb: $("#cgKb").value } });
+    S.cgroups = await api("/api/cgroups");
+    $("#cgroupEditModal").classList.remove("open");
+    $("#cgroupModal").classList.add("open");
+    renderCgModal(); renderChatList();
+    toast(`Grupo “${g.name}” salvo`);
+  } catch (e) { toast(e.message); }
+};
+$("#cgList").addEventListener("click", async ev => {
+  const nw = ev.target.closest("[data-cgnew]");
+  if (nw) {
+    if (S.generating) return toast("Aguarde terminar ou clique em Parar.");
+    S.cgActive = nw.dataset.cgnew;
+    $("#cgroupModal").classList.remove("open");
+    return newChat();
+  }
+  const ed = ev.target.closest("[data-cgedit]");
+  if (ed) return openCgEdit(S.cgroups.find(g => g.id === ed.dataset.cgedit) || null);
+  const del = ev.target.closest("[data-cgdel]");
+  if (del) {
+    if (!confirm(t("Excluir este grupo? As conversas dele continuam existindo (só perdem o contexto base)."))) return;
+    await api("/api/cgroups/" + del.dataset.cgdel, { method: "DELETE" });
+    S.cgroups = await api("/api/cgroups");
+    renderCgModal(); renderChatList();
+  }
+});
 
 async function saveChat(c = S.chat) {
   if (!c) return;
@@ -670,6 +779,9 @@ function buildMessages() {
   const out = []; const sp = S.status.settings.system_prompt; const sum = S.chat.summary;
   const sys = [sp && sp.trim(), sum && "Resumo da parte anterior desta conversa (as mensagens antigas foram resumidas para caber no contexto):\n" + sum.text].filter(Boolean).join("\n\n");
   if (sys) out.push({ role: "system", content: sys });
+  // contexto base do grupo da conversa: vai em todo pedido (e sobrevive ao resumo da conversa)
+  const gc = S.chat.group_id ? (S.cgroups.find(g => g.id === S.chat.group_id) || {}).context : "";
+  if (gc && gc.trim()) out.push({ role: "system", content: "Contexto base deste trabalho (vale para toda a conversa; use como conhecimento):\n" + gc.trim() });
   for (const m of S.chat.messages.slice(sum ? sum.upto : 0)) {
     if (m.role === "user") out.push({ role: "user", content: m.content, attachments: m.attachments });
     else if (m.mode === "codex") out.push({ role: "assistant", content: m.content, trace: m.trace, run_id: m.run_id });
@@ -701,7 +813,12 @@ async function send() {
     const im = S.media?.image;
     if (!im?.installed || !im.presets[S.status.settings.image_preset]?.installed) { openModal("modelsModal"); switchTab("tabMedia"); return toast("Instale o runtime e um modelo de imagem primeiro."); }
   }
-  if (!S.chat) S.chat = { id: uid(), title: (mode === "image" ? "🎨 " : mode === "codex" ? "🛠️ " : mode === "agents" ? "👥 " : "") + (text || atts[0]?.name || "Anexo").slice(0, 60).replace(/\s+/g, " "), created: Date.now() / 1000, messages: [] };
+  if (!S.chat) {
+    const g = S.cgActive ? S.cgroups.find(x => x.id === S.cgActive) : null;
+    S.chat = { id: uid(), title: (mode === "image" ? "🎨 " : mode === "codex" ? "🛠️ " : mode === "agents" ? "👥 " : "") + (text || atts[0]?.name || "Anexo").slice(0, 60).replace(/\s+/g, " "), created: Date.now() / 1000, messages: [], ...(g ? { group_id: g.id } : {}) };
+    S.cgActive = "";
+    if (g?.kb && !S.kb) S.kb = g.kb;  // a base RAG padrão do grupo entra junto
+  }
   S.chat.messages.push({ role: "user", content: text, ...(atts.length ? { attachments: atts } : {}) });
   inp.value = ""; autoGrow(); S.attachments = []; renderAttachTray();
   renderMessages();
@@ -744,7 +861,7 @@ async function generate(isContinue = false, agent = null) {
   try {
     if (S.kb && !isContinue && !agent?.kb) msg.kb = { stage: "searching", name: (KB.list.find(k => k.id === S.kb) || {}).name };
     const hub = S.hub && !!S.status?.hub_tools && !agent;
-    await streamChat({ messages, web: S.web && !isContinue && !agent, kb: isContinue ? "" : S.kb, hub, ...sampling(), ...(agent ? { agent_id: agent.id } : {}) }, S.abort.signal, j => {
+    await streamChat({ messages, web: S.web && !isContinue && !agent, kb: isContinue ? "" : S.kb, hub, group_id: S.chat.group_id || "", group_context: (S.cgroups.find(g => g.id === S.chat.group_id) || {}).context || "", ...sampling(), ...(agent ? { agent_id: agent.id } : {}) }, S.abort.signal, j => {
       if (j.tool) { addToolEvent(msg, j.tool); renderLastMessage(); return; }
       if (j.kb) { msg.kb = { ...msg.kb, ...j.kb }; renderLastMessage(); return; }
       if (j.engine) { msg.loadingModel = j.engine.stage === "loading" ? j.engine.model : null; if (j.engine.stage === "ready" && j.engine.model) msg.model = j.engine.model + (j.engine.device ? ` · ${j.engine.device.toUpperCase()}` : ""); renderLastMessage(); return; }

@@ -43,6 +43,7 @@ class ServerTest(unittest.TestCase):
         cls.base = f"http://127.0.0.1:{cls.port}"
         env = dict(os.environ, LLM_HOME=str(cls.home), LLM_PORT=str(cls.port), PYTHONIOENCODING="utf-8", PIPHIN_TRAIN_FAKE="1",
                    ARASAKA_CONSTRUCT_EDITOR=str(cls.home / "sem-construct"),  # nao usa o Construct instalado no PC
+                   PIPHIN_TOOLS_URL="",  # nem os modulos da Central instalados no PC (senao o Codex ganha 85 ferramentas)
                    FAKE_VRAM_CTX="200000")  # a placa falsa aguenta ate 200 mil tokens de contexto
         env.pop("LLM_PARENT_PID", None)
         cls.proc = subprocess.Popen([sys.executable, str(TESTS / "run_server.py")], env=env,
@@ -253,6 +254,29 @@ class ServerTest(unittest.TestCase):
                                                    "attachments": [{"kind": "image", "id": fid, "name": "Print da tela"},
                                                                    {"kind": "text", "name": "Texto copiado", "text": "erro 42"}]}]})
         self.assertIn("[Qwen3-8B-Q4_K_M]", self.text_of(ev))
+
+    def test_14_chat_groups(self):
+        # criar grupo
+        g = self.call("/api/cgroups", {"name": "Engine", "context": "A engine usa o sistema Z."})
+        self.assertTrue(g["id"])
+        # lista
+        self.assertIn(g["id"], [x["id"] for x in self.call("/api/cgroups")])
+        # salvar sem nome e com id invalido sao recusados
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("/api/cgroups", {"name": "  "})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("/api/cgroups", {"id": "../fora", "name": "x"})
+        # editar (mesmo id, contexto novo)
+        g2 = self.call("/api/cgroups", {"id": g["id"], "name": "Engine v2", "context": "A engine usa o sistema W."})
+        self.assertEqual(g2["name"], "Engine v2")
+        self.assertEqual(len([x for x in self.call("/api/cgroups") if x["id"] == g["id"]]), 1)
+        # o chat usa o contexto base do grupo
+        ev = self.sse("/api/chat", {"group_id": g["id"], "group_context": g2["context"],
+                                    "messages": [{"role": "user", "content": "oi"}]})
+        self.assertIn("[Qwen3-8B-Q4_K_M]", self.text_of(ev))
+        # excluir o grupo nao apaga nada das conversas
+        self.call("/api/cgroups/" + g["id"], {}, "DELETE")
+        self.assertNotIn(g["id"], [x["id"] for x in self.call("/api/cgroups")])
 
     def test_13_mtp_accelerator(self):
         models = self.home / "models"

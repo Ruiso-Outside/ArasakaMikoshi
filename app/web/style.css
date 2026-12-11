@@ -46,6 +46,26 @@ a { color: var(--accent2); }
 .chat-item:hover .x { opacity: 1; }
 .chat-item .x:hover { color: var(--err); }
 .chat-group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 10px 10px 4px; }
+/* grupos de conversas (contexto base salvo) */
+.cg-section { margin: 8px 0 2px; }
+.cg-head { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 9px; cursor: pointer;
+  color: var(--text); font-size: 13.5px; user-select: none; }
+.cg-head:hover { background: var(--panel2); }
+.cg-head .arrow { font-size: 10px; color: var(--muted); width: 10px; transition: transform .15s; }
+.cg-head.open .arrow { transform: rotate(90deg); }
+.cg-head .nm { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cg-head .n { font-size: 11px; color: var(--muted); background: var(--panel2); border-radius: 99px; padding: 1px 7px; }
+.cg-head .x { opacity: 0; border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 4px; }
+.cg-head:hover .x { opacity: 1; }
+.cg-head .x:hover { color: var(--err); }
+.cg-acts { display: none; gap: 6px; padding: 0 10px 6px 27px; }
+.cg-head.open + .cg-acts { display: flex; }
+.cg-acts button { border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-size: 12px;
+  border-radius: 7px; padding: 3px 9px; cursor: pointer; }
+.cg-acts button:hover { border-color: var(--accent); color: var(--text); }
+.cg-empty { font-size: 12.5px; color: var(--muted); padding: 2px 10px 6px 27px; font-style: italic; }
+.chat-item .cg-dot { font-size: 11px; opacity: .75; margin-right: 2px; }
+.side-head .icon-btn { font-size: 15px; padding: 3px 7px; }
 .side-foot { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
 
 /* controls */
