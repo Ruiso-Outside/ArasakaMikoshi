@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arasaka Mikoshi</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <nav id="rail">
+    <div class="rail-logo" title="Arasaka Mikoshi · Arasaka"><img class="logo" src="logo.png" alt=""></div>
+    <div class="rail-group" id="modes">
+      <button data-mode="chat" title="Conversa normal (Ctrl+1)"><span class="ri">💬</span><span class="rl">Chat</span></button>
+      <button data-mode="codex" title="Agente que cria e edita arquivos numa pasta liberada (Ctrl+2)"><span class="ri">🛠️</span><span class="rl">Codex</span></button>
+      <button data-mode="image" title="Gerar imagens a partir de uma descrição (Ctrl+3)"><span class="ri">🎨</span><span class="rl">Imagem</span></button>
+      <button data-mode="agents" title="Subagentes e pipes: agentes com ferramentas que trabalham juntos (Ctrl+4)"><span class="ri">👥</span><span class="rl">Agentes</span></button>
+    </div>
+    <div class="rail-sep"></div>
+    <div class="rail-group">
+      <button data-open="kbModal" title="RAG: respostas com base nos seus documentos (Chat, Codex e agentes)"><span class="ri">📚</span><span class="rl">RAG</span></button>
+      <button data-open="modelsModal" title="Modelos, runtime e mídia"><span class="ri">🧠</span><span class="rl">Modelos</span></button>
+      <button id="studioBtn" title="Fine-tuning: treine a sua própria IA (LoRA / QLoRA)"><span class="ri">🧪</span><span class="rl">Fine-tune</span></button>
+      <button id="spritesBtn" title="Sprites: pixel art e folhas de sprites com IA local, direto para o Arasaka Construct"><span class="ri">👾</span><span class="rl">Sprites</span></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="rail-group">
+      <button data-open="backupModal" title="Backup das conversas"><span class="ri">💾</span><span class="rl">Backup</span></button>
+      <button data-open="settingsModal" title="Configurações"><span class="ri">⚙️</span><span class="rl">Config</span></button>
+    </div>
+  </nav>
+  <aside id="sidebar">
+    <div class="side-head"><b>Conversas</b><span class="spacer"></span><button id="newGroup" class="icon-btn" title="Grupos de conversas: contexto base salvo que toda conversa do grupo já começa com ele">📁</button><button id="newChat" class="btn small primary" title="Nova conversa (Ctrl+N)">+ Nova</button></div>
+    <input id="chatSearch" class="input" placeholder="Buscar conversas...">
+    <nav id="chatList"></nav>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <button id="toggleSide" class="icon-btn" title="Mostrar/ocultar barra lateral">☰</button>
+      <select id="modelSelect" class="input"></select>
+      <button id="loadBtn" class="btn primary">Carregar</button>
+      <span id="statusPill" class="pill">—</span>
+      <div class="spacer"></div>
+      <button id="constructChip" class="construct-chip" hidden title="Arasaka Construct (MCP): clique para ver a conexão"></button>
+      <button id="gpuChip" class="gpu-chip" title="Memória da placa de vídeo em uso (medida real). Clique para ver o painel do sistema."></button>
+      <button id="paletteTop" class="kbd-btn" title="Paleta de comandos">⌘ <span>Ações</span> <kbd>Ctrl K</kbd></button>
+      <button id="exportBtn" class="icon-btn" title="Exportar conversa (.md)">⤓</button>
+      <button id="toggleInspector" class="icon-btn" title="Painel do sistema (Ctrl+I)">▤</button>
+    </header>
+    <div id="vramWarn" class="vram-warn" hidden></div>
+
+    <section id="messages"></section>
+
+    <footer id="composer">
+      <div class="composer-wrap">
+        <div class="composer-tools">
+          <div id="agentsBar" class="mode-bar" hidden>
+            <select id="agentSelect" class="input small-input" title="Subagente ou pipe"></select>
+            <select id="agentsWsSelect" class="input small-input" title="Pasta de trabalho: os subagentes com a ferramenta 📁 leem e escrevem nela"></select>
+            <button class="icon-btn" data-open="agentsModal" title="Criar e editar subagentes e pipes">⚙️</button>
+          </div>
+          <div id="codexBar" class="mode-bar" hidden>
+            <select id="workspaceSelect" class="input small-input"></select>
+            <button class="icon-btn" id="openWorkspace" title="Abrir a pasta no Explorer">📂</button>
+            <button type="button" id="reaChip" class="rea-chip" data-rea="open" hidden></button>
+          </div>
+          <div id="imageBar" class="mode-bar" hidden>
+            <select id="imagePresetSelect" class="input small-input"></select>
+            <select id="imageSizeSelect" class="input small-input" title="Tamanho">
+              <option value="">Tamanho padrão</option>
+              <option value="512x512">512 × 512</option><option value="768x768">768 × 768</option>
+              <option value="1024x1024">1024 × 1024</option><option value="1024x768">1024 × 768 (paisagem)</option>
+              <option value="768x1024">768 × 1024 (retrato)</option><option value="1280x720">1280 × 720 (16:9)</option>
+            </select>
+          </div>
+          <div class="spacer"></div>
+          <select id="kbSelect" class="input small-input kb-select" title="Responder com base nos seus documentos (RAG)"></select>
+          <button id="hubBtn" class="web-toggle" title="Deixar a IA usar os outros módulos da Arasaka Central (criar macros, ler o hardware...)" hidden>🧩 Módulos</button>
+          <button id="webBtn" class="web-toggle" title="Pesquisar na web antes de responder">🌐 Web</button>
+        </div>
+        <div id="attachTray" class="attach-tray"></div>
+        <div class="composer-box">
+          <button id="attachBtn" class="icon-btn attach-btn" title="Anexar arquivos (texto, PDF, Office, imagens, áudio, vídeo). Também dá para arrastar ou colar.">📎</button>
+          <input type="file" id="fileInput" multiple hidden>
+          <textarea id="input" rows="1" placeholder="Escreva sua mensagem... (Enter envia, Shift+Enter quebra linha)"></textarea>
+          <button id="sendBtn" class="btn primary">Enviar</button>
+        </div>
+      </div>
+      <div id="statsBar" class="stats-bar"></div>
+      <div id="hint" class="hint"></div>
+    </footer>
+  </main>
+  <section id="studio" hidden>
+    <header class="st-head">
+      <div class="st-title"><span class="st-logo">🧪</span><div><b>Fine-tuning</b><small>LoRA / QLoRA dos seus próprios modelos</small></div></div>
+      <nav class="st-tabs">
+        <button data-st-tab="dash" class="on">📈 Painel</button>
+        <button data-st-tab="data">🗂️ Dados</button>
+        <button data-st-tab="new">🚀 Nova run</button>
+        <button data-st-tab="runs">🧾 Runs</button>
+        <button data-st-tab="env">⚙️ Ambiente</button>
+      </nav>
+      <div id="stGpu" class="st-gpu"></div>
+      <button class="icon-btn" id="studioClose" title="Voltar ao chat">✕</button>
+    </header>
+    <div id="stTask" class="st-task" hidden></div>
+    <div class="st-body">
+      <div class="st-pane on" data-st-pane="dash"><div id="stDash"></div></div>
+      <div class="st-pane" data-st-pane="data"><div id="stData"></div></div>
+      <div class="st-pane" data-st-pane="new"><div id="stNew"></div></div>
+      <div class="st-pane" data-st-pane="runs"><div id="stRuns"></div></div>
+      <div class="st-pane" data-st-pane="env"><div id="stEnv"></div></div>
+    </div>
+  </section>
+  <section id="sprites" hidden>
+    <header class="sp-head">
+      <div class="st-title"><span class="sp-logo">👾</span><div><b>Sprites</b><small>Pixel art com IA local · Qwen-Image 2512, Z-Image ou SDXL</small></div></div>
+      <div class="spacer"></div>
+      <button id="spConstructPill" class="construct-chip" title="Conexão MCP com o Arasaka Construct"></button>
+      <button class="icon-btn" id="spritesClose" title="Voltar ao chat">✕</button>
+    </header>
+    <div class="sp-body">
+      <div class="sp-col">
+        <div id="spSetup" class="sp-card" hidden></div>
+        <div class="sp-card">
+          <label class="sp-label" for="spModel">Modelo</label>
+          <select id="spModel" class="input" title="Modelos de pixel art, do mais forte ao mais leve"></select>
+          <label class="sp-label" for="spPrompt">O que desenhar</label>
+          <textarea id="spPrompt" class="input" rows="3" placeholder="Ex.: green slime monster with big eyes · knight with red cape · treasure chest (inglês dá resultados melhores)"></textarea>
+          <div class="sp-label">Tamanho do sprite</div>
+          <div id="spSizes" class="seg"></div>
+          <div class="sp-row">
+            <label class="sp-field"><span>Cores <b id="spColorsVal">16</b></span><input id="spColors" type="range" min="2" max="64" value="16"></label>
+            <label class="sp-field"><span>Variações por direção</span><input id="spFrames" class="input" type="number" min="1" max="8" value="1"></label>
+          </div>
+          <div class="sp-label">Direções (uma linha da folha cada; nenhuma = só um sprite)</div>
+          <div class="sp-row wrap" id="spViews">
+            <label class="check"><input type="checkbox" value="baixo"> Frente</label>
+            <label class="check"><input type="checkbox" value="esquerda"> Esquerda</label>
+            <label class="check"><input type="checkbox" value="direita"> Direita</label>
+            <label class="check"><input type="checkbox" value="cima"> Costas</label>
+          </div>
+          <div class="sp-row wrap">
+            <label class="check"><input type="checkbox" id="spBg" checked> Fundo transparente</label>
+            <label class="check"><input type="checkbox" id="spOutline"> Contorno escuro</label>
+            <select id="spMode" class="input small-input" title="Rápido: 8 passos (Lightning, Turbo ou LCM). Qualidade: mais passos, bem mais lento.">
+              <option value="rapido">Rápido (8 passos)</option><option value="qualidade">Qualidade (mais passos)</option>
+            </select>
+            <input id="spSeed" class="input small-input" type="number" value="-1" title="Semente (-1 = aleatória; repita a mesma para refazer o mesmo personagem)">
+          </div>
+          <div class="sp-row">
+            <button id="spGenerate" class="btn primary">Gerar sprite</button>
+            <button id="spPixelate" class="btn" title="Transformar uma imagem sua em pixel art (sem IA, na hora)">Pixelar uma imagem…</button>
+            <input type="file" id="spFile" accept="image/*" multiple hidden>
+          </div>
+          <div id="spProgress" class="sp-progress" hidden></div>
+        </div>
+        <div class="sp-card" id="spConstruct"></div>
+      </div>
+      <div class="sp-col sp-result" id="spResult">
+        <div class="empty"><div style="font-size:42px">👾</div><p>O sprite aparece aqui.<br><small class="muted">Fundo quadriculado = transparente.</small></p></div>
+      </div>
+    </div>
+  </section>
+  <aside id="inspector">
+    <div class="insp-head"><b>Sistema</b><span class="spacer"></span><button class="icon-btn" id="closeInspector" title="Fechar (Ctrl+I)">✕</button></div>
+    <div id="inspBody" class="insp-body"></div>
+  </aside>
+</div>
+
+<!-- Paleta de comandos -->
+<div class="palette" id="palette" hidden>
+  <div class="palette-card">
+    <input id="paletteInput" class="palette-input" placeholder="Digite um comando, modelo ou conversa..." autocomplete="off" spellcheck="false">
+    <div id="paletteList" class="palette-list"></div>
+    <div class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> executar · <kbd>Esc</kbd> fechar</div>
+  </div>
+</div>
+
+<!-- Modelos -->
+<div class="modal" id="modelsModal">
+  <div class="modal-card large">
+    <div class="modal-head">
+      <div class="tabs">
+        <button class="tab active" data-tab="tabLocal">Meus modelos</button>
+        <button class="tab" data-tab="tabHF">Baixar modelos</button>
+        <button class="tab" data-tab="tabMedia">Mídia</button>
+        <button class="tab" data-tab="tabEngine">Runtime</button>
+      </div>
+      <button class="icon-btn" data-close>✕</button>
+    </div>
+    <div id="tasks"></div>
+    <div class="modal-body">
+      <div class="tab-pane active" id="tabLocal">
+        <div id="memBar" class="mem-bar"></div>
+        <div id="quickCard" class="quick-card"></div>
+        <div class="row between">
+          <p class="muted">Arquivos <code>.gguf</code> na pasta <code>models/</code>. Você também pode colocar modelos lá manualmente.</p>
+          <button class="btn" data-folder="models">Abrir pasta</button>
+        </div>
+        <div id="localModels" class="list"></div>
+      </div>
+
+      <div class="tab-pane" id="tabHF">
+        <div class="row">
+          <input id="hfQuery" class="input grow" placeholder="Buscar no Hugging Face (ex.: qwen, gemma, llama, mistral, abliterated...)">
+          <button id="hfSearchBtn" class="btn primary">Buscar</button>
+        </div>
+        <div class="chips" id="hfChips"></div>
+        <div class="chips cap-filters" id="capFilters"></div>
+        <div class="hf-cols">
+          <div id="hfResults" class="list"></div>
+          <div id="hfFiles" class="list"></div>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="tabMedia">
+        <div id="mediaInfo"></div>
+      </div>
+
+      <div class="tab-pane" id="tabEngine">
+        <p class="muted">O runtime é o <b>llama.cpp</b> (open source, licença MIT), baixado direto do GitHub oficial. Ele é o que roda o modelo na sua GPU. Como alternativa, o <b>Strata</b> (open source, licença MIT) roda os modelos próprios dele.</p>
+        <div id="engineInfo"></div>
+        <h4>Log do runtime</h4>
+        <pre id="engineLog" class="log"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Configurações -->
+<div class="modal" id="settingsModal">
+  <div class="modal-card large settings-card">
+    <div class="modal-head"><h3>Configurações</h3><button class="icon-btn" data-close>✕</button></div>
+    <form id="settingsForm" class="settings-layout">
+      <nav class="set-nav">
+        <button type="button" class="set-tab active" data-set-tab="general"><span>🖥️</span> Geral</button>
+        <button type="button" class="set-tab" data-set-tab="quick"><span>⚡</span> Pergunta rápida</button>
+        <button type="button" class="set-tab" data-set-tab="jarvis"><span>🎙️</span> Assistente de voz</button>
+        <button type="button" class="set-tab" data-set-tab="chat"><span>💬</span> Conversa</button>
+        <button type="button" class="set-tab" data-set-tab="engine"><span>🧠</span> Modelo e runtime</button>
+        <button type="button" class="set-tab" data-set-tab="codex"><span>🛠️</span> Codex</button>
+        <button type="button" class="set-tab" data-set-tab="mcp"><span>🔌</span> Ferramentas MCP</button>
+        <button type="button" class="set-tab" data-set-tab="media"><span>🎨</span> Áudio e imagem</button>
+        <button type="button" class="set-tab" data-set-tab="web"><span>🌐</span> Pesquisa na web</button>
+        <button type="button" class="set-tab" data-set-tab="api"><span>🔗</span> Integrações</button>
+      </nav>
+      <div class="set-body">
+        <section class="set-pane active" data-set-pane="general">
+          <div class="set-title"><h3>Geral</h3><p class="muted">Idioma, inicialização, atualizações e onde ficam os seus dados.</p></div>
+          <div class="set-group"><h4>Idioma</h4>
+          <div class="grid">
+          <label>Idioma do app
+            <select name="language" id="langSelect" class="input">
+              <option value="pt-BR">Português (Brasil)</option><option value="en">English</option><option value="es">Español</option><option value="th">ไทย</option>
+              <option value="zh">简体中文</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="id">Bahasa Indonesia</option>
+              <option value="vi">Tiếng Việt</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="ru">Русский</option>
+            </select>
+          </label>
+          <label>A IA responde
+            <select name="reply_language" class="input">
+              <option value="auto">No idioma da pergunta</option><option value="app">Sempre no idioma do app</option>
+            </select>
+          </label>
+        </div></div>
+          <div class="set-group desktop-only"><h4>App desktop</h4>
+          <div class="checks"><label class="check"><input type="checkbox" id="autoStart"> Iniciar junto com o Windows</label></div>
+          <div class="full update-box">
+              <span id="updateText" class="grow muted">Versão —</span>
+              <button type="button" class="btn small" id="updateBtn">Verificar atualizações</button>
+            </div>
+            
+          <label class="full">Pasta de dados (modelos, runtime e conversas)
+              <div class="row"><code id="dataDir" class="grow"></code><button type="button" class="btn" id="changeDataDir">Mudar...</button></div>
+            </label></div>
+          <div class="set-group"><h4>Contador de tokens</h4>
+          <div class="row between"><span id="statsSummary" class="muted"></span><button type="button" class="btn small" id="resetStats">Zerar contador</button></div></div>
+        </section>
+        <section class="set-pane" data-set-pane="quick">
+          <div class="set-title"><h3>Pergunta rápida</h3><p class="muted">A janelinha que abre por atalho em qualquer lugar do Windows.</p></div>
+          <div class="set-group desktop-only"><h4>Atalhos</h4>
+          <div class="grid"><label>Atalho da pergunta rápida (clique e pressione as teclas)
+              <div class="row"><input id="hotkeyInput" class="input" readonly><button type="button" class="btn" id="hotkeySave">Salvar</button></div>
+            </label>
+          <label>Atalho para falar na pergunta rápida
+              <div class="row"><input id="voiceHotkeyInput" class="input" readonly><button type="button" class="btn" id="voiceHotkeySave">Salvar</button></div>
+              <small class="muted">Aperte uma vez para começar a falar e de novo para enviar. Precisa do Whisper (Modelos → Mídia).</small>
+            </label>
+          <label>Atalho para perguntar sobre a tela
+              <div class="row"><input id="screenHotkeyInput" class="input" readonly><button type="button" class="btn" id="screenHotkeySave">Salvar</button></div>
+              <small class="muted">Tira um print do monitor onde está o mouse e abre a pergunta rápida com ele anexado. O modelo precisa ter visão 👁.</small>
+            </label></div></div>
+          <div class="set-group"><h4>Modelo</h4>
+          <div class="grid"><label>Modelo da pergunta rápida
+              <select name="quick_model" id="quickModelSelect" class="input"></select>
+              <small class="muted">Um modelo leve deixa a pergunta rápida bem mais ágil. Ele é carregado junto com o principal.</small>
+            </label>
+          <label>Onde rodar o modelo da pergunta rápida
+              <select name="quick_device" class="input"><option value="gpu">GPU (VRAM): mais rápido</option><option value="cpu">CPU (RAM): não ocupa a GPU</option></select>
+              <small class="muted">Na CPU, o modelo leve usa a RAM e deixa a GPU livre para o principal.</small>
+            </label>
+          <div class="checks full"><label class="check"><input type="checkbox" name="quick_keep_loaded"> Manter o modelo da pergunta rápida carregado</label>
+          <label class="check"><input type="checkbox" id="hideOnBlur"> Esconder a pergunta rápida ao clicar fora</label></div></div>
+          <small class="muted">Também dá para carregar e descarregar o modelo da pergunta rápida em Modelos → Meus modelos.</small></div>
+          <div class="set-group"><h4>Voz</h4>
+          <div class="grid"><label>Voz para ler as respostas
+              <select id="ttsVoice" class="input"></select>
+              <small class="muted">Usa as vozes instaladas no Windows (funciona sem internet).</small>
+            </label></div></div>
+        </section>
+        <section class="set-pane" data-set-pane="jarvis">
+          <div class="set-title"><h3>Assistente de voz</h3><p class="muted">O Jarvis: aperte o atalho em qualquer lugar, fale, e ele responde em voz alta usando um modelo leve em segundo plano.</p></div>
+          <div class="set-group desktop-only"><h4>Atalho</h4>
+          <label>Atalho do assistente de voz (clique e pressione as teclas)
+              <div class="row"><input id="jarvisHotkeyInput" class="input" readonly><button type="button" class="btn" id="jarvisHotkeySave">Salvar</button></div>
+              <small class="muted">Aperte uma vez para falar e de novo para enviar. Precisa do Whisper (Modelos → Mídia).</small>
+            </label></div>
+          <div class="set-group"><h4>Modelo</h4>
+          <div class="grid"><label>Modelo do assistente de voz
+              <select name="jarvis_model" id="jarvisModelSelect" class="input"></select>
+              <small class="muted">No automático, o assistente usa o modelo leve que você já tem (4B a 9B) e baixa um Gemma 3 4B (~2,5 GB) na primeira vez, se não houver nenhum. Modelos leves ficam marcados com “· leve” na lista.</small>
+            </label>
+          <label>Onde rodar o modelo do assistente
+              <select name="jarvis_device" class="input"><option value="gpu">GPU (VRAM): mais rápido</option><option value="cpu">CPU (RAM): não ocupa a GPU</option></select>
+            </label>
+          <label>Descarregar após ficar parado
+              <select name="jarvis_idle_minutes" class="input"><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="0">Nunca (manter sempre)</option></select>
+            </label>
+          <label>Tamanho das respostas faladas
+              <select name="jarvis_max_sentences" class="input"><option value="1">1 frase (bem direto)</option><option value="2">2 frases</option><option value="3">3 frases (padrão)</option><option value="5">5 frases</option><option value="0">Sem limite</option></select>
+            </label>
+          <label class="full">Instruções do assistente (personalidade)
+              <textarea name="jarvis_instructions" rows="3" class="input" placeholder="Ex.: Você é otimista e brincalhão. Ao me acordar de manhã, diga o dia da semana..."></textarea>
+              <small class="muted">Junta às regras de voz (responder curto, em português, sem markdown).</small>
+            </label>
+          <div class="checks full"><label class="check"><input type="checkbox" name="jarvis_keep_loaded"> Manter o modelo do assistente carregado em segundo plano</label>
+          <label class="check"><input type="checkbox" name="jarvis_speak"> Ler as respostas em voz alta</label>
+          <label class="check"><input type="checkbox" name="jarvis_greet"> Dizer "à escuta" quando o atalho for apertado</label></div></div>
+          <small class="muted">A conversa fica só na memória e some quando o assistente fecha. Nada é salvo em disco.</small></div>
+        </section>
+        <section class="set-pane" data-set-pane="chat">
+          <div class="set-title"><h3>Conversa</h3><p class="muted">Como o modelo responde em todas as conversas.</p></div>
+          <div class="set-group"><h4>Instruções</h4>
+          <label class="full">Prompt de sistema (instruções fixas para o modelo)
+          <textarea name="system_prompt" rows="5" class="input" placeholder="Ex.: Você é um assistente direto, responde em português..."></textarea>
+        </label></div>
+          <div class="set-group"><h4>Geração</h4>
+          <div class="grid">
+          <label>Temperatura <input name="temperature" type="number" step="any" min="0" max="5" class="input"></label>
+          <label>Top P <input name="top_p" type="number" step="any" min="0" max="1" class="input"></label>
+          <label>Top K <input name="top_k" type="number" step="1" min="0" class="input"></label>
+          <label>Min P <input name="min_p" type="number" step="any" min="0" max="1" class="input"></label>
+          <label>Penalidade de repetição <input name="repeat_penalty" type="number" step="any" min="0" max="5" class="input"></label>
+          <label>Máx. tokens (0 = sem limite) <input name="max_tokens" type="number" step="1" min="0" class="input"></label>
+        </div>
+          <div class="checks" style="margin-top:12px"><label class="check full"><input type="checkbox" name="use_recommended"> Usar a amostragem recomendada para cada família de modelo (Qwen, Gemma, Llama...)</label>
+          <label class="check full"><input type="checkbox" name="auto_summarize"> Resumir a conversa antiga quando o contexto passar de 80% (a conversa continua sem estourar)</label></div>
+          <small class="muted">Cada modelo também pode ter parâmetros próprios em Modelos → Meus modelos → ⚙️.</small></div>
+        </section>
+        <section class="set-pane" data-set-pane="engine">
+          <div class="set-title"><h3>Modelo e runtime</h3><p class="muted">Aplicado ao carregar um modelo.</p></div>
+          <div class="set-group"><h4>Modelo de cada modo</h4>
+          <p class="muted small-note">Ao entrar num modo, a IA que estiver ativa é descarregada e o modelo escolhido aqui é carregado. "O que estiver carregado" mantém o modelo atual.</p>
+          <div class="grid">
+            <label>💬 Chat <select class="input" id="mmChat"></select></label>
+            <label>🛠️ Codex <select class="input" id="mmCodex"></select></label>
+            <label>👥 Agentes <select class="input" id="mmAgents"></select><small class="muted">Agentes com modelo próprio continuam usando o deles.</small></label>
+            <label>🎨 Imagem <select class="input" name="image_preset" id="mmImage"></select></label>
+            <div class="checks full">
+              <label class="check"><input type="checkbox" name="mode_switch"> Trocar o modelo automaticamente ao mudar de modo</label>
+              <label class="check"><input type="checkbox" name="image_unload_llm"> Ao gerar imagens, descarregar a IA de texto (libera a GPU toda; ela volta depois)</label>
+            </div>
+          </div></div>
+          <div class="set-group"><h4>Carregamento</h4>
+          <div class="grid">
+          <label>Contexto (tokens) <input name="ctx_size" type="number" step="any" min="0" max="1048576" class="input">
+            <small class="muted">0 = automático: o maior em que cada modelo cabe inteiro na placa.</small></label>
+          <label>Camadas na GPU (999 = automático) <input name="gpu_layers" type="number" step="1" min="0" class="input">
+            <small class="muted">No automático, o que não couber na placa fica na RAM.</small></label>
+          <label>Cache do contexto
+            <select name="kv_cache" class="input"><option value="f16">Normal</option><option value="q8_0">8 bits (quase metade da memória)</option></select>
+            <small class="muted">Em 8 bits cabe mais contexto na placa; pode perder um pouco de qualidade e ler o prompt mais devagar, principalmente sem placa de vídeo.</small>
+          </label>
+          <label>Uso da CPU <span id="cpuLabel" class="muted"></span>
+            <input name="cpu_percent" id="cpuRange" type="range" min="0" max="100" step="5" class="range">
+            <small class="muted">0 = automático (o runtime usa os núcleos físicos, cerca de 50%). Acima de 75% raramente acelera e deixa o PC lento.</small>
+          </label>
+          <label>Backend
+            <select name="backend" class="input">
+              <option value="auto">Automático</option><option value="cuda">CUDA (NVIDIA)</option>
+              <option value="vulkan">Vulkan</option><option value="cpu">Só CPU</option>
+            </select>
+          </label>
+          <label class="check full"><input type="checkbox" name="auto_load"> Carregar o último modelo automaticamente ao abrir o app</label>
+          <label class="check full" title="Quando a memória da placa de vídeo enche (ex.: um jogo aberto junto), o Windows passa a usar a RAM no lugar e o PC pode travar. Com isto ligado, o app descarrega os modelos extras e depois o principal se a VRAM ficar cheia por ~40 s sem nada sendo gerado."><input type="checkbox" name="vram_guard"> Proteção de VRAM: descarregar os modelos se a placa de vídeo encher (evita travar o PC)</label>
+          
+          
+          
+          <label>Descarregar modelos extras parados há (minutos)
+            <input name="extra_idle_minutes" type="number" min="0" max="1440" class="input">
+            <small class="muted">Modelos extras são os usados por agentes ou pela pergunta rápida além do principal. 0 = só ao fechar o app.</small>
+          </label>
+          <label class="full">Argumentos extras do llama-server <input name="extra_args" class="input" placeholder="ex.: --flash-attn on --cache-type-k q8_0"></label>
+        </div></div>
+          <div class="set-group"><h4>Hugging Face</h4>
+          <label class="full">Token (opcional, só para modelos restritos/gated)
+          <input name="hf_token" type="password" class="input" autocomplete="off" placeholder="hf_...">
+        </label></div>
+        </section>
+        <section class="set-pane" data-set-pane="codex">
+          <div class="set-title"><h3>Codex</h3><p class="muted">O agente de programação que trabalha nas pastas que você liberar.</p></div>
+          <div id="reaSettings"></div>
+          <div class="set-group"><h4>Pastas liberadas</h4>
+          <p class="muted small-note">O Codex só consegue ler e alterar arquivos dentro das pastas abaixo.</p>
+        <div id="workspaceList" class="list ws-list"></div>
+        <div class="row" style="margin:8px 0 10px"><button type="button" class="btn" id="addWorkspace">+ Adicionar pasta</button></div>
+        <div class="grid">
+          <div class="checks">
+            <label class="check"><input type="checkbox" name="agent_confirm_commands"> Pedir confirmação antes de rodar comandos</label>
+            <label class="check"><input type="checkbox" name="agent_confirm_writes"> Pedir confirmação antes de criar ou alterar arquivos</label>
+            <label class="check" title="Precisa do REA instalado em Modelos → Runtime. O Codex usa o REA pelo terminal com a saída limitada, sem gastar contexto."><input type="checkbox" name="rea_codex"> 🔬 Usar o REA (engenharia reversa) quando estiver instalado</label>
+          </div>
+          <label title="Cada passo é uma chamada ao modelo (pensar e usar ferramentas). Ao atingir o limite, o Codex para e oferece ▶ Continuar.">Máximo de passos por pedido <input name="agent_max_steps" type="number" min="1" max="2000" class="input"></label>
+        </div></div>
+        </section>
+        <section class="set-pane" data-set-pane="mcp">
+          <div class="set-title"><h3>Ferramentas MCP</h3></div>
+          <div class="set-group">
+          <p class="muted small-note">Conecte o Codex e os agentes a outros programas que falam MCP, como o <b>Roblox Studio</b> (ler e alterar o jogo, testar no modo Play, ler o console). Os servidores marcados com "Usar no Codex" ficam disponíveis no Codex; nos agentes, escolha no editor de cada um.</p>
+        <div id="mcpList" class="list mcp-list"></div>
+        <div class="row" style="margin:8px 0 6px">
+          <button type="button" class="btn" id="mcpAddRoblox">+ Roblox Studio</button>
+          <button type="button" class="btn" id="mcpAddRea" title="Reverse Engineer Anything: o Codex e os agentes inspecionam programas, apps Electron/.NET, executáveis e sites sem o código-fonte, pelas ferramentas MCP. Instale o REA antes em Modelos → Runtime.">+ REA (MCP)</button>
+          <button type="button" class="btn" id="mcpAddCustom">+ Outro servidor</button>
+        </div>
+        <div id="mcpForm" class="mcp-form" hidden>
+          <div class="grid">
+            <label>Nome <input class="input" id="mcpName" maxlength="60" placeholder="Ex.: Arquivos"></label>
+            <label>Tipo <select class="input" id="mcpType"><option value="stdio">Programa local (comando)</option><option value="http">Servidor remoto (URL)</option></select></label>
+            <label class="full" id="mcpCmdRow">Comando <input class="input" id="mcpCmd" placeholder='Ex.: npx -y @modelcontextprotocol/server-filesystem "C:\Projetos"'></label>
+            <label class="full" id="mcpUrlRow" hidden>URL <input class="input" id="mcpUrl" placeholder="https://exemplo.com/mcp"></label>
+            <label class="full" id="mcpEnvRow">Variáveis de ambiente <small class="muted">(opcional, CHAVE=valor por linha)</small><textarea class="input" id="mcpEnv" rows="2"></textarea></label>
+          </div>
+          <div class="row end"><button type="button" class="btn" id="mcpCancel">Cancelar</button><button type="button" class="btn primary" id="mcpSave">Adicionar</button></div>
+        </div></div>
+        </section>
+        <section class="set-pane" data-set-pane="media">
+          <div class="set-title"><h3>Áudio e imagem</h3><p class="muted">Transcrição (Whisper) e geração de imagens.</p></div>
+          <div class="set-group">
+          <div class="grid">
+          <label>Idioma da transcrição
+            <select name="whisper_language" class="input">
+              <option value="auto">Detectar automaticamente</option><option value="pt">Português</option>
+              <option value="en">Inglês</option><option value="es">Espanhol</option>
+            </select>
+          </label>
+          <label>Passos da imagem (0 = padrão do modelo) <input name="image_steps" type="number" min="0" max="100" class="input"></label>
+          <div class="checks full">
+            <label class="check"><input type="checkbox" name="image_enhance"> Melhorar a descrição da imagem com o modelo de texto (recomendado)</label>
+            <label class="check"><input type="checkbox" name="image_offload"> Economizar VRAM ao gerar imagens (um pouco mais lento)</label>
+          </div>
+        </div></div>
+        </section>
+        <section class="set-pane" data-set-pane="web">
+          <div class="set-title"><h3>Pesquisa na web</h3><p class="muted">Usada pelo botão 🌐 Web e pelos agentes que podem pesquisar.</p></div>
+          <div class="set-group">
+          <div class="grid">
+          <label>Provedor
+            <select name="search_provider" class="input" id="searchProvider">
+              <option value="duckduckgo">DuckDuckGo (grátis, sem chave)</option>
+              <option value="google">Google (API oficial, precisa de chave)</option>
+              <option value="searxng">SearXNG (instância própria)</option>
+            </select>
+          </label>
+          <label>Resultados lidos por pesquisa <input name="search_results" type="number" min="1" max="8" class="input"></label>
+          <label data-prov="duckduckgo">Região
+            <select name="search_region" class="input">
+              <option value="br-pt">Brasil</option><option value="pt-pt">Portugal</option>
+              <option value="us-en">Estados Unidos</option><option value="wt-wt">Mundial</option>
+            </select>
+          </label>
+          <label data-prov="google">Chave da API do Google <input name="google_api_key" type="password" class="input" autocomplete="off" placeholder="AIza..."></label>
+          <label data-prov="google">ID do mecanismo (cx) <input name="google_cx" class="input" autocomplete="off"></label>
+          <p data-prov="google" class="full muted small-note">Crie em <a href="https://programmablesearchengine.google.com/" target="_blank" rel="noopener">programmablesearchengine.google.com</a> (marque "Pesquisar em toda a Web") e gere a chave em <a href="https://console.cloud.google.com/apis/library/customsearch.googleapis.com" target="_blank" rel="noopener">Google Cloud → Custom Search API</a>. A cota grátis é de 100 pesquisas por dia.</p>
+          <label data-prov="searxng" class="full">Endereço do SearXNG <input name="searxng_url" class="input" placeholder="http://localhost:8080"></label>
+        </div></div>
+        </section>
+        <section class="set-pane" data-set-pane="api">
+          <div class="set-title"><h3>Integrações</h3><p class="muted">Use os modelos do Arasaka Mikoshi em outros programas: Visual Studio, VS Code, Unreal Engine, scripts...</p></div>
+          <div class="set-group"><h4>API local</h4>
+            <p class="muted small-note">Uma API compatível com o <b>Ollama</b> e com a <b>OpenAI</b>, só para programas do próprio PC (páginas da web são bloqueadas). Os modelos carregam sob demanda.</p>
+            <div class="grid">
+              <label class="check full"><input type="checkbox" name="api_enabled"> Ligar a API local</label>
+              <label>Porta <input name="api_port" type="number" min="1024" max="65535" class="input"><small class="muted">11434 é a porta do Ollama: as IDEs já procuram nela. Se o Ollama estiver instalado e aberto, use outra.</small></label>
+              <label class="check"><input type="checkbox" name="api_require_key"> Exigir chave de API</label>
+            </div>
+            <div id="apiStatus" class="api-status"></div>
+          </div>
+          <div class="set-group"><h4>Como conectar</h4>
+            <div id="apiGuides" class="api-guides"></div>
+          </div>
+        </section>
+      </div>
+      <div class="set-foot">
+          <button type="button" class="btn" id="resetSettings">Restaurar padrões</button>
+          <button type="submit" class="btn primary">Salvar</button>
+        </div>
+    </form>
+  </div>
+</div>
+
+<!-- Agentes e grupos -->
+<div class="modal" id="agentsModal">
+  <div class="modal-card large">
+    <div class="modal-head"><h3>Subagentes e pipes</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="agents-layout">
+      <aside class="agents-side">
+        <div class="side-sec">
+          <div class="row between"><b>🤖 Subagentes</b><button class="btn small" id="newAgent">+ Novo</button></div>
+          <div id="agentList" class="list"></div>
+        </div>
+        <div class="side-sec">
+          <div class="row between"><b>👥 Pipes</b><button class="btn small" id="newGroup">+ Novo</button></div>
+          <div id="groupList" class="list"></div>
+        </div>
+        <div class="side-sec">
+          <b>✨ Modelos prontos</b>
+          <p class="muted small-note">Cria o grupo e os agentes já configurados.</p>
+          <div class="tpl-btns">
+            <button class="btn small" data-tpl="math">🧮 Matemática</button>
+            <button class="btn small" data-tpl="writing">📝 Redação</button>
+            <button class="btn small" data-tpl="code">💻 Programação</button>
+          </div>
+        </div>
+      </aside>
+      <section id="agentEditor" class="agents-editor"></section>
+    </div>
+  </div>
+</div>
+
+<!-- Parâmetros de um modelo -->
+<div class="modal" id="modelSettingsModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="msTitle">Parâmetros do modelo</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="muted small-note" id="msFamily"></p>
+      <p class="muted small-note">Deixe um campo vazio para usar o valor recomendado (ou o das configurações globais). Contexto e camadas na GPU valem ao carregar o modelo.</p>
+      <form id="msForm" class="grid">
+        <label>Contexto (tokens) <input name="ctx_size" type="number" step="any" min="0" max="1048576" class="input"></label>
+        <label>Camadas na GPU (999 = automático) <input name="gpu_layers" type="number" step="1" min="0" class="input"></label>
+        <label>Cache do contexto <select name="kv_cache" class="input"><option value="">Padrão</option><option value="f16">Normal</option><option value="q8_0">8 bits (quase metade da memória)</option></select></label>
+        <label>Lote de leitura <input name="ubatch" type="number" step="1" min="0" max="8192" class="input" placeholder="512"></label>
+        <label>Temperatura <input name="temperature" type="number" step="any" min="0" max="5" class="input"></label>
+        <label>Top P <input name="top_p" type="number" step="any" min="0" max="1" class="input"></label>
+        <label>Top K <input name="top_k" type="number" step="1" min="0" class="input"></label>
+        <label>Min P <input name="min_p" type="number" step="any" min="0" max="1" class="input"></label>
+        <label>Penalidade de repetição <input name="repeat_penalty" type="number" step="any" min="0" max="5" class="input"></label>
+      </form>
+      <p class="muted small-note" id="msFit"></p>
+      <div id="msBench"></div>
+      <div class="row"><button type="button" class="btn" id="msTune" title="Mede o modelo neste PC e guarda o ajuste mais rápido. Leva alguns minutos.">⚡ Otimizar para este PC</button></div>
+      <div class="row end">
+        <button type="button" class="btn" id="msUseRec">Preencher com os recomendados</button>
+        <button type="button" class="btn" id="msClear">Limpar (usar padrões)</button>
+        <button type="button" class="btn primary" id="msSave">Salvar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Alteracoes do Codex -->
+<div class="modal" id="diffModal">
+  <div class="modal-card large">
+    <div class="modal-head"><h3>Alterações feitas pelo Codex</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body" id="diffBody"></div>
+  </div>
+</div>
+
+<!-- RAG -->
+<div class="modal" id="kbModal">
+  <div class="modal-card large">
+    <div class="modal-head"><h3>RAG (Retrieval-Augmented Generation)</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="muted small-note">A IA responde com base nos seus documentos: escolha pastas, o app cria um índice vetorial local com embeddings (nada sai do seu PC) e, no chat, selecione a base no 📚 ao lado do 🌐 Web. Lê texto, código, Markdown, PDF, Word, Excel e PowerPoint.</p>
+      <div id="kbEmbed" class="kb-embed"></div>
+      <div class="row between"><b>Suas bases</b><button class="btn small" id="kbNew">+ Nova base</button></div>
+      <div id="kbList" class="list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Backup -->
+<div class="modal" id="backupModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3>Backup das conversas</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="backup-sec">
+        <h4>💾 Criar backup</h4>
+        <p class="muted small-note">Gera um arquivo <code>.zip</code> com todas as conversas (inclusive as do Codex e as imagens geradas). Guarde na nuvem, num pendrive ou em outro PC.</p>
+        <p id="backupInfo" class="muted small-note"></p>
+        <label class="check"><input type="checkbox" id="backupFiles" checked> Incluir anexos e imagens geradas</label>
+        <div class="row end"><button class="btn primary" id="backupBtn">Criar backup...</button></div>
+      </div>
+      <div class="backup-sec">
+        <h4>📂 Restaurar backup</h4>
+        <p class="muted small-note">Junta as conversas do backup com as que já existem aqui. Se a mesma conversa estiver nos dois, fica a versão mais recente. Nada é apagado.</p>
+        <label class="check"><input type="checkbox" id="restoreSettings"> Restaurar também as configurações (prompt de sistema, geração etc.)</label>
+        <input type="file" id="restoreInput" accept=".zip" hidden>
+        <div class="row end"><button class="btn" id="restoreBtn">Escolher arquivo de backup...</button></div>
+        <p id="restoreResult" class="small-note"></p>
+      </div>
+      <p class="muted small-note">Os modelos não entram no backup (são arquivos grandes que podem ser baixados de novo). Tokens e chaves de API também ficam de fora.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Grupos de conversas -->
+<div class="modal" id="cgroupModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3>📁 Grupos de conversas</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="muted small-note">Um grupo guarda um <b>contexto base</b> (ex.: o aprendizado sobre a engine, convenções do projeto, regras do time). Toda conversa criada dentro de um grupo já começa com esse contexto — e ele é reaplicado em cada pedido, mesmo depois de a conversa ser resumida. Grupos também podem escolher uma base RAG padrão.</p>
+      <div class="row between"><b>Seus grupos</b><button class="btn small" id="cgNew">+ Novo grupo</button></div>
+      <div id="cgList" class="list"></div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="cgroupEditModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="cgEditTitle">Novo grupo</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <label class="sp-field">Nome
+        <input class="input" id="cgName" placeholder="Ex.: Arasaka Construct, Projeto X...">
+      </label>
+      <label class="sp-field">Contexto base <small class="muted">— o que a IA precisa saber em toda conversa deste grupo (sobre a engine, o projeto, convenções...)</small>
+        <textarea class="input" id="cgContext" rows="12" placeholder="Ex.:&#10;Este projeto usa a engine Arasaka Construct 0.26.&#10;- Personagens são criados com spawn(...) e scripts Luau em assets/scripts&#10;- Sempre rode check_code antes de run_game&#10;- Convenção de nomes: ..."></textarea>
+      </label>
+      <label class="sp-field">Base RAG padrão (opcional)
+        <select class="input" id="cgKb"><option value="">Nenhuma</option></select>
+      </label>
+      <p class="muted small-note" id="cgHint"></p>
+      <div class="row end"><button class="btn primary" id="cgSave">Salvar grupo</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="i18n.js"></script>
+<script src="piphin-bridge.js"></script>
+<script src="common.js"></script>
+<script src="attach.js"></script>
+<script src="agents.js"></script>
+<script src="features.js"></script>
+<script src="mcp.js"></script>
+<script src="app.js"></script>
+<script src="workspace.js"></script>
+<script src="studio.js"></script>
+<script src="sprites.js"></script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Pergunta rápida</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.png">
+<style>
+  html, body { background: transparent; height: auto; overflow: hidden; }
+  body { padding: 10px; }
+  .card { background: linear-gradient(180deg, #171515f7, #110f0ff7); border: 1px solid #ff5c5c55; border-radius: 2px;
+    box-shadow: 0 16px 48px #000000bb, 0 0 28px #ff5c5c2e; overflow: hidden; }
+  .ask { display: flex; align-items: flex-start; gap: 10px; padding: 14px 14px 12px 16px; }
+  .ask .bolt { font-size: 20px; line-height: 30px; filter: saturate(1.3); }
+  #q { flex: 1; background: none; border: 0; outline: 0; resize: none; font-size: 17px; line-height: 30px; max-height: 150px; padding: 0; }
+  #q::placeholder { color: #8d90a0; }
+  .ask .web-toggle { margin-top: 2px; }
+  #answer { border-top: 1px solid #ffffff14; max-height: 460px; overflow-y: auto; padding: 4px 0 6px; }
+  #answer:empty { display: none; }
+  #answer .msg { max-width: none; padding: 8px 18px 6px; margin: 0; }
+  #answer .msg.user .bubble { background: #ffffff0d; font-size: 14px; padding: 6px 12px; }
+  #answer .msg.user .role, #answer .msg .actions { display: none; }
+  .foot { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 16px; border-top: 1px solid #ffffff14;
+    font-size: 12px; color: var(--muted); background: #0000001f; }
+  .foot .st { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .foot .st.ok { color: var(--ok); } .foot .st.warn { color: var(--warn); } .foot .st.err { color: var(--err); }
+  .foot button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px 8px; border-radius: 2px; white-space: nowrap; }
+  .foot button:hover { background: #ffffff12; color: var(--text); }
+  .foot button.on { color: var(--accent2); }
+  .mic-btn { border: 0; background: none; font-size: 18px; cursor: pointer; padding: 0 4px; line-height: 30px; opacity: .8; }
+  .mic-btn:hover { opacity: 1; }
+  .mic-btn.rec { animation: pulse 1s infinite; opacity: 1; }
+  @keyframes pulse { 50% { transform: scale(1.18); filter: drop-shadow(0 0 6px #f2686a); } }
+  .ctx-tray { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 10px 46px; }
+  .ctx-tray:empty { display: none; }
+  .ctx-chip { display: flex; align-items: center; gap: 6px; background: #ffffff0f; border: 1px solid #ffffff1a; border-radius: 2px;
+    padding: 3px 4px 3px 4px; font-size: 12px; color: #f8a7a7; max-width: 260px; }
+  .ctx-chip img { height: 34px; max-width: 60px; object-fit: cover; border-radius: 2px; }
+  .ctx-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+  .ctx-chip button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 5px; border-radius: 2px; }
+  .ctx-chip button:hover { background: #ffffff14; color: var(--text); }
+  .msg.user .ctx-tags { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  kbd { font: 11px var(--mono); background: #ffffff14; border-radius: 2px; padding: 1px 4px; color: #f47a7a; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="ask">
+    <span class="bolt">⚡</span>
+    <textarea id="q" rows="1" placeholder="Pergunte qualquer coisa..." spellcheck="false"></textarea>
+    <button id="clipBtn" class="mic-btn" title="Perguntar sobre o que você copiou (texto ou imagem)">📋</button>
+    <button id="screenBtn" class="mic-btn" title="Perguntar sobre a tela (tira um print do monitor)">🖥</button>
+    <button id="micBtn" class="mic-btn" title="Falar (Ctrl+M). Aperte de novo para enviar.">🎤</button>
+    <button id="webBtn" class="web-toggle" title="Pesquisar na web antes de responder">🌐 Web</button>
+  </div>
+  <div id="ctxTray" class="ctx-tray"></div>
+  <div id="answer"></div>
+  <div class="foot">
+    <span id="st" class="st">—</span>
+    <button id="copyBtn" title="Copiar a última resposta (Ctrl+Shift+C)">Copiar</button>
+    <button id="newBtn" title="Nova conversa (Ctrl+N)">Nova</button>
+    <button id="openBtn" title="Continuar no app (Ctrl+O)">Abrir no app ↗</button>
+    <button id="speakBtn" title="Ler as respostas em voz alta">🔇</button>
+    <button id="pinBtn" title="Fixar: não esconder ao clicar fora">📌</button>
+  </div>
+</div>
+<script src="i18n.js"></script>
+<script src="piphin-bridge.js"></script>
+<script src="common.js"></script>
+<script src="attach.js"></script>
+<script>
+"use strict";
+const Q = { chat: null, generating: false, abort: null, status: null, pinned: false, rec: null, speak: ls2("speak") === "1", ctx: [],
+  web: (() => { try { return localStorage.getItem("web") === "1"; } catch { return false; } })() };
+
+function ls2(k) { try { return localStorage.getItem(k); } catch { return null; } }
+const resize = () => desktop.resizeQuick(Math.ceil($("#card").getBoundingClientRect().height) + 20);
+new ResizeObserver(resize).observe($("#card"));
+
+function setStatus(text, cls = "") { const s = $("#st"); s.textContent = text; s.className = "st " + cls; }
+function modelName(st) { return (st.models.find(m => m.path === st.engine.model) || {}).name || st.engine.model; }
+// modelo próprio da pergunta rápida (Configurações → App desktop); "" = usa o principal
+const quickModel = st => { const q = st?.settings?.quick_model; return q && st.models.some(m => m.path === q) ? q : ""; };
+const quickName = st => (st.models.find(m => m.path === quickModel(st)) || {}).name || "";
+
+async function refresh() {
+  try { Q.status = await api("/api/status"); } catch { setStatus(t("Servidor offline"), "err"); return; }
+  const lang = Q.status.settings.language; if (lang && lang !== LANG && !Q.generating) return setLanguage(lang);
+  if (Q.generating) return;
+  const e = Q.status.engine;
+  const qm = quickModel(Q.status);
+  if (qm) {
+    const x = (Q.status.extras || []).find(x => x.model === qm) || (e.model === qm ? { state: e.state } : null);
+    setStatus(x?.state === "ready" ? `● ${quickName(Q.status)} · ${(x.device || "gpu").toUpperCase()}` : t("{name} · será carregado ao perguntar", { name: quickName(Q.status) }), x?.state === "ready" ? "ok" : "");
+  }
+  else if (e.state === "ready") setStatus("● " + modelName(Q.status), "ok");
+  else if (e.state === "loading") setStatus(t("Carregando {name}...", { name: modelName(Q.status) }), "warn");
+  else if (e.state === "error") setStatus("Erro no motor: abra o app para ver", "err");
+  else setStatus(Q.status.settings.last_model ? "Modelo descarregado: será carregado ao perguntar" : "Nenhum modelo: abra o app para baixar um");
+}
+
+async function ensureModel() {
+  let st = Q.status; if (!st) return false;
+  if (quickModel(st)) return true; // o servidor carrega o modelo rápido sob demanda
+  if (st.engine.state === "ready") return true;
+  if (st.engine.state !== "loading") {
+    const m = st.settings.last_model;
+    if (!m || !st.models.some(x => x.path === m)) { setStatus("Nenhum modelo para carregar: abra o app", "err"); return false; }
+    await post("/api/load", { model: m });
+  }
+  setStatus("Carregando modelo...", "warn");
+  for (let i = 0; i < 600; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    st = Q.status = await api("/api/status");
+    if (st.engine.state === "ready") return true;
+    if (st.engine.state === "error" || st.engine.state === "stopped") { setStatus("Falha ao carregar o modelo: abra o app", "err"); return false; }
+  }
+  return false;
+}
+
+function render() {
+  const box = $("#answer");
+  if (!Q.chat) { box.innerHTML = ""; return; }
+  const msgs = Q.chat.messages;
+  box.innerHTML = msgs.map((m, i) => {
+    if (m.role === "user") return `<div class="msg user"><div class="bubble">${m.attachments?.length ? `<div class="ctx-tags">${m.attachments.map(a => a.kind === "image" ? "🖼 " + esc(a.name) : "📋 " + esc(a.name)).join(" · ")}</div>` : ""}${esc(m.content)}</div></div>`;
+    const streaming = Q.generating && i === msgs.length - 1;
+    const { content, reasoning, open } = splitThink(m);
+    let h = `<div class="msg assistant">`;
+    if (m.web) h += webBoxHTML(m.web, false);
+    if (reasoning && (open || !content) && streaming) h += `<details class="think" open><summary>Pensando...</summary><div class="think-body">${esc(reasoning.slice(-600))}</div></details>`;
+    else if (reasoning) h += `<details class="think"><summary>Raciocínio</summary><div class="think-body">${esc(reasoning)}</div></details>`;
+    h += `<div class="content ${streaming ? "cursor" : ""}">${linkCitations(md(content), m.web?.sources)}</div>`;
+    if (m.error) h += `<div class="err">${esc(m.error)}</div>`;
+    return h + "</div>";
+  }).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function ask() {
+  let text = $("#q").value.trim(); if ((!text && !Q.ctx.length) || Q.generating) return;
+  if (!(await ensureModel())) return;
+  let attachments = [];
+  if (Q.ctx.length) {
+    setStatus(t("Enviando o contexto..."), "warn");
+    try { attachments = await ctxAttachments(); } catch (e) { return setStatus(trText(e.message), "err"); }
+    if (!text) text = t("O que é isto? Explique de forma clara e objetiva.");
+    if (attachments.some(a => a.kind === "image") && !quickHasVision()) setStatus(t("⚠ Este modelo não tem visão: ele não vai ver a imagem. Escolha um modelo com 👁."), "warn");
+    Q.ctx = []; renderCtx();
+  }
+  if (!Q.chat) Q.chat = { id: uid(), title: "⚡ " + text.slice(0, 56).replace(/\s+/g, " "), created: Date.now() / 1000, messages: [] };
+  Q.chat.messages.push({ role: "user", content: text, ...(attachments.length ? { attachments } : {}) });
+  $("#q").value = ""; grow();
+  const st = Q.status.settings;
+  const messages = [];
+  if (st.system_prompt?.trim()) messages.push({ role: "system", content: st.system_prompt });
+  for (const m of Q.chat.messages) messages.push({ role: m.role, content: m.role === "assistant" ? splitThink(m).content : m.content, ...(m.attachments ? { attachments: m.attachments } : {}) });
+  const msg = { role: "assistant", content: "", reasoning: "", model: quickName(Q.status) || modelName(Q.status) };
+  if (Q.web) msg.web = { stage: "query" };
+  Q.chat.messages.push(msg);
+  Q.generating = true; Q.abort = new AbortController(); render();
+  let pending = false;
+  const schedule = () => { if (!pending) { pending = true; setTimeout(() => { pending = false; render(); }, 40); } };
+  try {
+    await streamChat({ messages, web: Q.web, model: quickModel(Q.status) || undefined, device: Q.status.settings.quick_device === "cpu" ? "cpu" : "gpu", temperature: +st.temperature, top_p: +st.top_p, top_k: +st.top_k,
+      min_p: +st.min_p, repeat_penalty: +st.repeat_penalty, max_tokens: +st.max_tokens }, Q.abort.signal, j => {
+      if (j.engine) {
+        if (j.engine.stage === "loading") setStatus(t("⏳ Carregando {name}...", { name: j.engine.model }), "warn");
+        return;
+      }
+      if (j.llmlocal) {
+        msg.web = { ...msg.web, ...j.llmlocal };
+        const lbl = { query: t("🌐 Criando a consulta..."), search: t("🌐 Pesquisando “{q}”...", { q: j.llmlocal.query }), read: t("🌐 Lendo as páginas...") }[j.llmlocal.stage];
+        if (lbl) setStatus(lbl, "warn");
+        return schedule();
+      }
+      const d = j.choices?.[0]?.delta || {};
+      if (d.content) msg.content += d.content;
+      if (d.reasoning_content) msg.reasoning += d.reasoning_content;
+      if (j.timings) {
+        msg.stats = { tps: j.timings.predicted_per_second || 0, tokens: j.timings.predicted_n || 0,
+                      prompt: j.timings.prompt_n || 0, cached: j.timings.cache_n || 0 };
+        setStatus(`⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens`, "ok");
+      }
+      schedule();
+    });
+  } catch (e) { if (e.name !== "AbortError") msg.error = e.message; }
+  Q.generating = false; Q.abort = null;
+  if (msg.web && !["done", "error"].includes(msg.web.stage)) delete msg.web;
+  render();
+  if (Q.speak && !msg.error) speakText(splitThink(msg).content);
+  if (msg.stats) setStatus(`● ${msg.model} · ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens`, "ok");
+  else refresh();
+  api("/api/chats/" + Q.chat.id, { method: "PUT", body: Q.chat }).catch(() => {});
+}
+
+// ---- voz: gravar, transcrever (Whisper) e perguntar
+async function toggleVoice() {
+  if (Q.generating) return;
+  if (Q.rec) {
+    const rec = Q.rec; Q.rec = null; $("#micBtn").classList.remove("rec");
+    setStatus(t("Transcrevendo..."), "warn");
+    try {
+      const text = (await transcribeBlob(await rec.stop())).trim();
+      if (!text) return setStatus(t("Não entendi nada. Tente de novo."), "err");
+      $("#q").value = text; grow(); ask();
+    } catch (e) { setStatus(trText(e.message), "err"); }
+    return;
+  }
+  stopSpeaking();
+  try {
+    Q.rec = await startRecording();
+    $("#micBtn").classList.add("rec");
+    setStatus(t("🔴 Gravando... aperte 🎤, Ctrl+M ou o atalho de novo para enviar"), "err");
+  } catch (e) { Q.rec = null; setStatus(t("Microfone indisponível: {e}", { e: e.message }), "err"); }
+}
+function setSpeak(on) {
+  Q.speak = on; try { localStorage.setItem("speak", on ? "1" : "0"); } catch {}
+  $("#speakBtn").textContent = on ? "🔊" : "🔇"; $("#speakBtn").classList.toggle("on", on);
+  if (!on) stopSpeaking();
+}
+
+// ---- contexto: área de transferência e tela
+function quickHasVision() {
+  const st = Q.status; if (!st) return true;
+  const path = quickModel(st) || st.engine.model;
+  const m = st.models.find(x => x.path === path);
+  return !m || !!m.mmproj || (path === st.engine.model && !!st.engine.modalities?.vision);
+}
+function renderCtx() {
+  $("#ctxTray").innerHTML = Q.ctx.map((c, i) => `<div class="ctx-chip">${c.url ? `<img src="${c.url}">` : ""}<span>${esc(c.label)}</span><button data-ctx-del="${i}" title="Remover">✕</button></div>`).join("");
+}
+function addCtx(item) { Q.ctx.push(item); renderCtx(); $("#q").focus(); }
+function addImageCtx(bytes, label, type = "image/png") {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type });
+  addCtx({ kind: "image", blob, label, url: URL.createObjectURL(blob) });
+}
+async function ctxAttachments() {
+  const out = [];
+  for (const c of Q.ctx) {
+    if (c.kind === "image") {
+      const up = await uploadBlob(c.blob, c.blob.type === "image/jpeg" ? "tela.jpg" : "imagem.png");
+      out.push({ kind: "image", id: up.id, name: c.label });
+    } else out.push({ kind: "text", name: c.label, text: c.text });
+  }
+  return out;
+}
+async function attachClipboard() {
+  const r = await desktop.readClipboard();
+  if (r.image) addImageCtx(r.image, t("Imagem copiada"));
+  else if (r.text?.trim()) addCtx({ kind: "text", text: r.text.slice(0, 60000), label: t("Texto copiado ({n} caracteres)", { n: fmtNum(r.text.length) }) });
+  else setStatus(t("A área de transferência está vazia."), "warn");
+}
+async function attachScreen() {
+  setStatus(t("Capturando a tela..."), "warn");
+  const jpg = await desktop.captureScreen();
+  if (!jpg) return setStatus(t("Não foi possível capturar a tela."), "err");
+  addImageCtx(jpg, t("Print da tela"), "image/jpeg"); refresh();
+}
+
+function newConversation() { if (Q.generating) Q.abort?.abort(); Q.chat = null; Q.ctx = []; renderCtx(); render(); $("#q").focus(); refresh(); }
+function lastAnswer() { const a = Q.chat?.messages.filter(m => m.role === "assistant").at(-1); return a ? splitThink(a).content : ""; }
+async function copyLast() { const a = lastAnswer(); if (a) { await navigator.clipboard.writeText(a); setStatus(t("Resposta copiada"), "ok"); } }
+function openInApp() { if (Q.generating) return; desktop.openMain(Q.chat?.id || ""); }
+
+function grow() { const t = $("#q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 150) + "px"; }
+function setWeb(on) { Q.web = on; $("#webBtn").classList.toggle("on", on); try { localStorage.setItem("web", on ? "1" : "0"); } catch {} }
+
+$("#q").addEventListener("input", grow);
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
+$("#webBtn").onclick = () => { setWeb(!Q.web); $("#q").focus(); };
+$("#micBtn").onclick = toggleVoice;
+$("#clipBtn").onclick = attachClipboard;
+$("#screenBtn").onclick = attachScreen;
+$("#ctxTray").onclick = e => { const i = e.target.dataset.ctxDel; if (i !== undefined) { const [c] = Q.ctx.splice(+i, 1); if (c?.url) URL.revokeObjectURL(c.url); renderCtx(); $("#q").focus(); } };
+// colar uma imagem (Ctrl+V) anexa como contexto
+$("#q").addEventListener("paste", e => {
+  const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith("image/"));
+  if (f) { e.preventDefault(); addImageCtx(f, t("Imagem colada")); }
+});
+$("#speakBtn").onclick = () => { setSpeak(!Q.speak); $("#q").focus(); };
+$("#newBtn").onclick = newConversation;
+$("#copyBtn").onclick = copyLast;
+$("#openBtn").onclick = openInApp;
+$("#pinBtn").onclick = () => { Q.pinned = !Q.pinned; $("#pinBtn").classList.toggle("on", Q.pinned); desktop.setQuickPinned(Q.pinned); $("#q").focus(); };
+$("#answer").addEventListener("click", async e => {
+  const cb = e.target.closest(".copy-code");
+  if (cb) { await navigator.clipboard.writeText(cb.closest(".code").querySelector("code").textContent); cb.textContent = "Copiado!"; }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); stopSpeaking(); if (Q.rec) { Q.rec.stop(); Q.rec = null; $("#micBtn").classList.remove("rec"); refresh(); } else if (Q.generating) Q.abort?.abort(); else desktop.hideQuick(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "m") { e.preventDefault(); toggleVoice(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); newConversation(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); openInApp(); }
+  else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); copyLast(); }
+});
+
+// chamado pelo app sempre que a janela aparece
+desktop.onQuickShow(({ hiddenFor }) => {
+  if (hiddenFor > 10 * 60 * 1000 && !Q.generating) { Q.chat = null; render(); }
+  setWeb((() => { try { return localStorage.getItem("web") === "1"; } catch { return Q.web; } })());
+  refresh(); $("#q").focus(); $("#q").select();
+});
+
+setWeb(Q.web); setSpeak(Q.speak); refresh();
+desktop.onQuickVoice?.(() => toggleVoice());
+desktop.onQuickContext?.(d => { if (d.kind === "screen" && d.data) { addImageCtx(d.data, t("Print da tela"), "image/jpeg"); setStatus(t("🖥 Print anexado: faça sua pergunta (ou só Enter)"), "ok"); } }); setInterval(() => { if (document.hasFocus()) refresh(); }, 3000);
+$("#q").focus(); resize();
+</script>
+</body>
+</html>
