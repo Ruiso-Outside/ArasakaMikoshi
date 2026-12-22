@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -717,6 +718,79 @@ class ServerTest(unittest.TestCase):
             self.call("/api/settings", {"kv_cache": "f16", "gpu_layers": 999, "ctx_size": 8192}, "PUT")
             self.call("/api/load", {"model": qwen})
             self._ready(qwen)
+
+    def wait_engine(self, tries=150):
+        for _ in range(tries):
+            e = self.call("/api/status")["engine"]
+            if e["state"] in ("ready", "error"):
+                return e
+            time.sleep(0.2)
+        self.fail("o motor nao ficou pronto")
+
+    def wait_task(self, tid):
+        for _ in range(300):
+            t = next(x for x in self.call("/api/status")["tasks"] if x["id"] == tid)
+            if t["status"] != "running":
+                return t
+            time.sleep(0.2)
+        self.fail("a tarefa nao terminou")
+
+    def test_24_engine_speed_options(self):
+        # modelos MoE falsos (cabecalho GGUF com especialistas), maiores que a placa de 16 GB
+        def text(v):
+            return struct.pack("<Q", len(v)) + v.encode()
+        kvs = [text("general.architecture") + struct.pack("<I", 8) + text("llama")]
+        for k, v in (("block_count", 48), ("expert_count", 64), ("context_length", 32768), ("embedding_length", 2048),
+                     ("attention.head_count", 32), ("attention.head_count_kv", 8)):
+            kvs.append(text("llama." + k) + struct.pack("<II", 4, v))
+        head = b"GGUF" + struct.pack("<IQQ", 3, 0, len(kvs)) + b"".join(kvs)
+        moe, refuses, dense = "moe-30b-Q4_K_M.gguf", "moe-recusa-Q4_K_M.gguf", "Qwen3-8B-Q4_K_M.gguf"
+        files = [self.home / "models" / m for m in (moe, refuses)]
+        hello = {"messages": [{"role": "user", "content": "oi"}]}
+        try:
+            for f in files:
+                with open(f, "wb") as fh:
+                    if os.name == "nt":
+                        subprocess.run(["fsutil", "sparse", "setflag", str(f)], capture_output=True)
+                    fh.write(head)
+                    fh.seek(18 * 1024 ** 3 - 1)
+                    fh.write(b"\0")
+            self.call("/api/settings", {"prompt_cache_mb": 700, "cpu_gentle": True}, "PUT")
+            self.call("/api/load", {"model": moe})
+            self.assertTrue(self.wait_engine()["moe_cache"])
+            out = self.text_of(self.sse("/api/chat", hello))
+            for part in ("moe=sim", "cram=700", "prio=-1"):
+                self.assertIn(part, out)
+            # um motor que recusa o cache de especialistas carrega sem ele, com o mesmo contexto
+            self.call("/api/load", {"model": refuses})
+            e = self.wait_engine()
+            self.assertEqual((e["state"], e["moe_cache"], e["n_ctx"]), ("ready", False, 8192))
+            # desligado no modelo vale mais que o automatico
+            self.call("/api/models/settings", {"model": moe, "settings": {"moe_mode": "off"}}, "PUT")
+            self.call("/api/load", {"model": moe})
+            self.assertFalse(self.wait_engine()["moe_cache"])
+            # o Otimizar mede com e sem, e liga porque foi mais rapido
+            t = self.wait_task(self.call("/api/models/tune", {"model": moe})["id"])
+            self.assertEqual(t["status"], "done", t)
+            r = self.call("/api/models/settings?model=" + moe)
+            self.assertEqual(r["bench"]["moe"], {"off": 30.0, "on": 60.0, "choice": "on"})
+            self.assertEqual(r["settings"], {"moe_mode": "on"}, "com o cache, o lote fica por conta do motor")
+            self.wait_engine()
+            # modelo comum: nada de especialistas, e o automatico escolhe a RAM
+            self.call("/api/settings", {"prompt_cache_mb": -1, "cpu_gentle": False}, "PUT")
+            self.call("/api/load", {"model": dense})
+            self.wait_engine()
+            out = self.text_of(self.sse("/api/chat", hello))
+            self.assertIn("moe=nao", out)
+            self.assertIn("prio=-", out)
+            self.assertRegex(out, r"cram=[1-9]\d+")
+        finally:
+            self.call("/api/settings", {"prompt_cache_mb": -1, "cpu_gentle": False}, "PUT")
+            self.call("/api/models/settings", {"model": moe, "settings": None}, "PUT")
+            self.call("/api/load", {"model": dense})
+            self.wait_engine()
+            for f in files:
+                f.unlink(missing_ok=True)
 
     def test_21_tune(self):
         qwen = "Qwen3-8B-Q4_K_M.gguf"

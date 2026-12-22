@@ -273,6 +273,9 @@ Em **Modelos → Meus modelos → ⚙️**, cada modelo pode ter contexto, camad
 - **Encaixe na placa:** com *Camadas na GPU* em 999, o llama.cpp escolhe sozinho o que vai para a placa e o que fica na RAM. *Contexto* 0 usa o maior em que cada modelo cabe inteiro (conta pela arquitetura: 64 mil tokens ocupam ~7,8 GB no Llama 3.1 8B e menos de 2 GB no Gemma 4 12B). Se não couber na VRAM livre (um jogo aberto, por exemplo), a tela avisa.
 - **Cache do contexto em 8 bits** (opcional): quase metade da memória; pode perder um pouco de qualidade e ler o prompt mais devagar.
 - **⚡ Otimizar para este PC** (parâmetros do modelo): mede o modelo com o `llama-bench` e guarda o lote de leitura mais rápido.
+- **Cache de especialistas (MoE):** modelos MoE que não cabem na placa mantêm nela os especialistas mais usados (`--moe-cache-fit` do llama.cpp). Automático com CUDA e uma placa; o **Otimizar** mede com e sem e guarda o mais rápido. Os números dependem do PC.
+- **Configurações → Modelo e runtime → Desempenho:** RAM reservada para conversas já lidas (automática, conforme a RAM do PC) e motor com prioridade baixa na CPU. As opções novas só são usadas se o motor instalado as aceitar: atualize-o em **Modelos → Runtime**.
+- **Áudio e imagem:** detector de fala do Whisper (pula trechos sem voz) e, desligado por padrão, o reaproveitamento de cálculos entre os passos da imagem (a partir de 20 passos).
 - **Menos releitura:** o histórico do Codex, os trechos da base, da web e da documentação ficam iguais entre um pedido e outro, e o motor reaproveita o cache.
 - **Tarefas longas no Codex e nos agentes:** os resultados antigos são encurtados só quando a tarefa não cabe no contexto (a conversa salva não muda).
 - **Grupos de agentes:** a conversa e o trabalho anterior vêm primeiro e a função de cada agente no fim, para o motor reaproveitar o cache entre eles.

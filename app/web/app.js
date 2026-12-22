@@ -1286,7 +1286,8 @@ function renderMedia() {
       <div class="list">${Object.entries(w.available).map(([k, label]) => {
         const have = w.models.includes(`ggml-${k}.bin`);
         return `<div class="item"><span class="name">${esc(label)}</span>${have ? '<span class="tag fit">✓ baixado</span>' : `<button class="btn small" data-media="whisper_model:${k}" ${dis}>Baixar</button>`}</div>`;
-      }).join("")}</div>
+      }).join("")}
+        <div class="item"><span class="name">${esc(t("Detector de fala: pula os trechos sem voz e transcreve mais rápido (1 MB)"))}</span>${w.vad ? '<span class="tag fit">✓ baixado</span>' : `<button class="btn small" data-media="whisper_model:vad" ${dis}>Baixar</button>`}</div></div>
     </div>
     <div class="media-sec">
       <h4>🎨 Geração de imagens: stable-diffusion.cpp</h4>
@@ -1416,9 +1417,9 @@ async function loadLog() {
 
 // ------------------------------------------------------------------ configurações
 const NUM_FIELDS = ["temperature", "top_p", "top_k", "min_p", "repeat_penalty", "max_tokens", "ctx_size", "gpu_layers", "cpu_percent",
-  "search_results", "agent_max_steps", "image_steps", "extra_idle_minutes", "api_port"];
+  "search_results", "agent_max_steps", "image_steps", "extra_idle_minutes", "api_port", "prompt_cache_mb"];
 const DEFAULTS = { system_prompt: "", temperature: 0.7, top_p: 0.95, top_k: 40, min_p: 0.05, repeat_penalty: 1.0, max_tokens: 0,
-  ctx_size: 8192, gpu_layers: 999, kv_cache: "f16", cpu_percent: 0, backend: "auto", extra_args: "", search_provider: "duckduckgo",
+  ctx_size: 8192, gpu_layers: 999, kv_cache: "f16", cpu_percent: 0, backend: "auto", extra_args: "", moe_cache: true, prompt_cache_mb: -1, cpu_gentle: false, image_cache: false, search_provider: "duckduckgo",
   search_region: "br-pt", search_results: 4, auto_load: true, agent_confirm_commands: true, agent_confirm_writes: false,
   agent_max_steps: 150, quick_model: "", quick_device: "gpu", quick_keep_loaded: true, vram_guard: true, rea_codex: true, mode_switch: true, api_enabled: false, api_port: 11434, api_require_key: false, reply_language: "auto", auto_summarize: true, use_recommended: true, extra_idle_minutes: 10, whisper_language: "auto", image_steps: 0, image_enhance: true, image_offload: true, image_unload_llm: false,
   jarvis_model: "", jarvis_device: "gpu", jarvis_keep_loaded: true, jarvis_idle_minutes: 15, jarvis_speak: true, jarvis_greet: true, jarvis_history: 8, jarvis_instructions: "", jarvis_max_sentences: 3 };
@@ -1571,7 +1572,7 @@ $("#settingsForm").onsubmit = async e => {
     await api("/api/settings", { method: "PUT", body: data });
     $("#settingsModal").classList.remove("open");
     data.threads = 0; // a porcentagem de CPU substitui o antigo numero fixo de threads
-    const reloadKeys = ["ctx_size", "gpu_layers", "kv_cache", "cpu_percent", "backend", "extra_args"];
+    const reloadKeys = ["ctx_size", "gpu_layers", "kv_cache", "cpu_percent", "backend", "extra_args", "moe_cache", "prompt_cache_mb", "cpu_gentle"];
     const needReload = S.status.engine.state === "ready" && reloadKeys.some(k => String(old[k]) !== String(data[k]));
     toast(needReload ? "Salvo. Recarregue o modelo para aplicar contexto/GPU." : "Configurações salvas");
     if (!LANG_LOCKED && data.language && data.language !== LANG) return setTimeout(() => setLanguage(data.language), 600);

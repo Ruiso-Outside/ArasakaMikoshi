@@ -15,6 +15,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import accel
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 ROOT = ENGINE = MODELS = UPLOADS = None
@@ -294,17 +296,30 @@ def install_whisper(task, backend):
     _install(task, "ggml-org/whisper.cpp", [f] if f else [], "whisper", WHISPER_EXE)
 
 
+# Detector de fala (Silero VAD, ~1 MB): o Whisper so le os trechos com voz. Fica numa subpasta para nao aparecer
+# na lista de modelos de transcricao.
+WHISPER_VAD = ("ggml-org/whisper-vad", "ggml-silero-v6.2.0.bin")
+
+
 def install_whisper_model(task, key):
+    if key == "vad":
+        repo, path = WHISPER_VAD
+        return _hf_download(task, [(repo, path, _hf_size(repo, path))], MODELS / "whisper" / "vad")
     if key not in WHISPER_MODELS:
         raise ValueError("modelo invalido")
     path = f"ggml-{key}.bin"
     _hf_download(task, [("ggerganov/whisper.cpp", path, _hf_size("ggerganov/whisper.cpp", path))], MODELS / "whisper")
 
 
+def whisper_vad_path():
+    p = MODELS / "whisper" / "vad" / WHISPER_VAD[1]
+    return p if p.is_file() else None
+
+
 def whisper_status():
     models = sorted(p.name for p in (MODELS / "whisper").glob("ggml-*.bin")) if (MODELS / "whisper").is_dir() else []
     return {"installed": bool(find_exe("whisper", WHISPER_EXE)), "version": engine_version("whisper"),
-            "models": models, "available": WHISPER_MODELS}
+            "models": models, "available": WHISPER_MODELS, "vad": bool(whisper_vad_path())}
 
 
 def transcribe(fid, model_name="", language="auto", threads=0):
@@ -318,10 +333,22 @@ def transcribe(fid, model_name="", language="auto", threads=0):
     src = upload_path(fid)
     out_base = src.with_suffix("")
     cmd = [str(exe), "-m", str(MODELS / "whisper" / model), "-f", str(src), "-l", language or "auto",
-           "-nt", "-otxt", "-of", str(out_base), "-t", str(threads or max(2, (os.cpu_count() or 4) - 2))]
+           "-nt", "-otxt", "-of", str(out_base), "-t", str(threads or min(8, max(2, (os.cpu_count() or 4) // 2)))]  # acima de ~8 o Whisper nao acelera
+    vad = whisper_vad_path()
+    if vad and {"--vad", "--vad-model"} <= accel.flags(exe):
+        # sem nenhuma fala detectada (musica, voz muito baixa), transcreve o arquivo inteiro como antes
+        text = _run_whisper(cmd + ["--vad", "--vad-model", str(vad)], exe, out_base, quiet=True)
+        if text:
+            return text
+    return _run_whisper(cmd, exe, out_base)
+
+
+def _run_whisper(cmd, exe, out_base, quiet=False):
     r = subprocess.run(cmd, capture_output=True, cwd=str(exe.parent), timeout=3600, creationflags=NO_WINDOW)
     txt = out_base.with_suffix(".txt")
     if r.returncode != 0 or not txt.exists():
+        if quiet:
+            return ""
         tail = r.stderr.decode("utf-8", "replace").strip().splitlines()[-5:]
         raise RuntimeError("Falha na transcricao: " + " | ".join(tail))
     text = txt.read_text("utf-8", "replace").strip()
@@ -509,7 +536,7 @@ def image_status():
 
 
 def generate_image(key, prompt, negative="", width=0, height=0, steps=0, cfg=0, seed=-1, offload=True,
-                   on_progress=None, cancel=None, threads=0, loras=None, sampler=""):
+                   on_progress=None, cancel=None, threads=0, loras=None, sampler="", cache=False):
     exe = find_exe("sd", SD_EXE)
     if not exe:
         raise RuntimeError("Motor de imagem nao instalado. Instale em Modelos > Midia.")
@@ -533,7 +560,8 @@ def generate_image(key, prompt, negative="", width=0, height=0, steps=0, cfg=0, 
         cmd.append("--offload-to-cpu")
     if threads:
         cmd += ["-t", str(int(threads))]
-    cmd += p["args"]
+    cmd += accel.image_args(accel.flags(exe), p["args"], steps=int(steps or p["steps"]), dit="--diffusion-model" in p["files"],
+                            sampler=sampler, cache=cache)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             cwd=str(exe.parent), creationflags=NO_WINDOW)
     log, buf = [], b""

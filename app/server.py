@@ -29,6 +29,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import accel
 import agent
 import agents
 import jarvis
@@ -96,6 +97,11 @@ DEFAULT_SETTINGS = {
     "cpu_percent": 0,  # 0 = automatico (llama.cpp usa os nucleos fisicos, ~50%)
     "backend": "auto",
     "extra_args": "",
+    # desempenho (accel.py)
+    "moe_cache": True,  # guarda na placa os especialistas mais usados dos modelos MoE que nao cabem inteiros
+    "prompt_cache_mb": -1,  # RAM para as conversas ja lidas: -1 = automatico, 0 = desligado
+    "cpu_gentle": False,  # motor com prioridade baixa na CPU
+    "image_cache": False,  # reaproveita calculos entre os passos da imagem (muda um pouco o resultado)
     "hf_token": "",
     "last_model": "",
     "auto_load": True,  # carrega o ultimo modelo ao iniciar
@@ -411,7 +417,7 @@ def detect_gpu():
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
         if out:
             name, mem = out.splitlines()[0].rsplit(",", 1)
-            return {"vendor": "nvidia", "name": name.strip(), "vram_mb": int(float(mem))}
+            return {"vendor": "nvidia", "name": name.strip(), "vram_mb": int(float(mem)), "count": len(out.splitlines())}
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return {"vendor": "other", "name": "", "vram_mb": 0}
@@ -707,6 +713,7 @@ class EngineProcess:
         self.modalities = {}
         self.mtp = self.mtp_error = False  # acelerador em uso / recusado pelo motor
         self.accel = ""  # tipo do acelerador em uso: mtp, draft ou ngram
+        self.moe = False  # carregado com o cache de especialistas (MoE)
         self.log = deque(maxlen=400)
         self.lock = threading.Lock()
         self.job = _job_object()
@@ -740,6 +747,7 @@ class EngineProcess:
         if not embed:
             s = model_effective(model_rel, s)  # ajustes proprios do modelo (contexto, GPU)
         s = dict(s)
+        s["moe_mode"] = s.get("moe_force") or s.get("moe_mode", "")  # moe_force: so desta carga (teste ou nova tentativa)
         self._kv = kv
         kv_type = kv or (s.get("kv_cache") if s.get("kv_cache") in modelsettings.KV_TYPES else "f16")
         if MODELS.resolve() not in model_path.parents or not model_path.is_file():
@@ -798,6 +806,8 @@ class EngineProcess:
         if on_cpu and kind != "ngram":
             kind, mt = "", None  # rascunho e MTP precisam da GPU; o n-gram funciona em qualquer lugar
         cmd += accel_args(kind, mt)  # decodificacao especulativa
+        fast = self._fast_args(backs[backend]["exe"], model_path, s, backend, on_cpu, embed)
+        cmd += fast
         threads = cpu_threads(s)
         if threads:
             cmd += ["-t", str(threads), "-tb", str(threads)]
@@ -820,11 +830,18 @@ class EngineProcess:
             self.proc, self.model, self.backend, self.state, self.error = proc, model_rel, backend, "loading", ""
             self.keep_agent = ""  # um modelo do agente nao e o principal
             self.mtp, self.accel = bool(kind), kind
+            self.moe = "--moe-cache-fit" in fast
             self.ctx_used = int(s["ctx_size"])
             self.kv_type = "f16" if embed else kv_type
             self.device = "cpu" if on_cpu or backend == "cpu" or int(s["gpu_layers"]) == 0 else "gpu"
         threading.Thread(target=self._read_output, args=(proc,), daemon=True).start()
         threading.Thread(target=self._wait_ready, args=(proc,), daemon=True).start()
+
+    def _fast_args(self, exe, model_path, s, backend, on_cpu, embed):
+        """Opcoes de desempenho que o motor instalado aceita (accel.py)."""
+        moe = (not on_cpu and not embed and int(s["gpu_layers"]) >= 999 and
+               accel.use_moe_cache(gguf.read_meta(model_path), s.get("moe_mode", ""), s.get("moe_cache", True), backend, GPU.get("count", 1)))
+        return accel.engine_args(accel.flags(exe), s, ram=ram_info(), moe=moe, extra=self is not ENGINE_PROC, embed=embed)
 
     def start_strata(self, model_rel, context=""):
         """Motor Strata: `strata launch` sobe o servidor dele nesta mesma porta; o resto do app nao percebe a troca."""
@@ -840,7 +857,7 @@ class EngineProcess:
             gen = self._strata_gen
             self.model, self.backend, self.state, self.error = model_rel, "strata", "loading", ""
             self.keep_agent = ""  # um modelo do agente nao e o principal
-            self.mtp, self.mtp_error, self.accel, self.device = False, False, "", "gpu"
+            self.mtp, self.mtp_error, self.accel, self.device, self.moe = False, False, "", "gpu", False
             self.notice, self.ctx_requested, self.modalities = "", 0, {}
         self.log.clear()
         self.log.append(f"> strata {' '.join(strata.launch_args(family, model, self.port, context))}")
@@ -890,6 +907,15 @@ class EngineProcess:
             self.log.append(hint)
             self.state, self.error = "error", hint
             return
+        if proc is self.proc and self.moe:
+            # antes de mexer no contexto: o cache de especialistas e novo no llama.cpp e pode ser ele que nao coube
+            try:
+                self.start(model_rel, {**s, "moe_force": "off"}, device, embed, no_mtp=no_mtp, ctx=used or None, kv=self._kv)
+                self.log.append("[Arasaka Mikoshi] O motor fechou com o cache de especialistas (MoE); carregando sem ele.")
+                diag_log(f"cache de especialistas recusado ao carregar {model_rel}")
+                return
+            except (ValueError, OSError):
+                pass
         if proc is self.proc and used > MIN_FIT_CTX and any(KV_OOM_RE.search(l) for l in list(self.log)[-40:]):
             # o cache do contexto nao coube na placa: tenta de novo com metade (sem mudar as configuracoes)
             new = max(MIN_FIT_CTX, (used // 2) // 1024 * 1024)
@@ -944,7 +970,7 @@ class EngineProcess:
                 "label": strata.label(self.model) if self.backend == "strata" else "",
                 "kv_cache": getattr(self, "kv_type", "f16"),
                 "port": self.port, "n_ctx": self.n_ctx, "ctx_requested": self.ctx_requested, "notice": self.notice,
-                "mtp": self.mtp, "mtp_error": self.mtp_error, "accel": self.accel,
+                "mtp": self.mtp, "mtp_error": self.mtp_error, "accel": self.accel, "moe_cache": self.moe,
                 "vision": self.state == "ready" and self.modalities.get("vision", False),
                 "audio": self.state == "ready" and self.modalities.get("audio", False)}
 
@@ -1433,10 +1459,16 @@ def tune_model(task, rel):
         if not rows:
             raise ValueError(winrt.crash_hint(code) or "O teste não rodou com este modelo. " + tail.strip()[-300:])
         best, values = tune.choose(rows)
+        moe = measure_moe(task, rel, ctx, values.get("kv_cache", "f16"), backs[backend]["exe"]) if gpu else None
+        if moe:
+            values["moe_mode"] = moe["choice"]
+            if moe["choice"] == "on":
+                values.pop("ubatch", None)  # com o cache, o motor escolhe o lote pela memoria que sobra
+        # "" (sem medida) nao apaga a escolha que o usuario ja tinha feito para o MoE
         saved = {k: v for k, v in modelsettings.get(rel).items() if k not in ("ubatch", "kv_cache")}
         modelsettings.save(rel, {**saved, **values} or None)
         doc = load_bench()
-        doc[rel] = {"at": time.time(), "backend": backend, "version": backs[backend].get("version", ""), "ctx": ctx, "rows": rows, "best": best}
+        doc[rel] = {"at": time.time(), "backend": backend, "version": backs[backend].get("version", ""), "ctx": ctx, "rows": rows, "best": best, "moe": moe}
         BENCH_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=1), "utf-8")
         task["detail"] = f"{best['tg']:.0f} tok/s"
     finally:
@@ -1445,6 +1477,29 @@ def tune_model(task, rel):
                 ENGINE_PROC.start(before, load_settings())
             except (ValueError, OSError):
                 pass
+
+
+def measure_moe(task, rel, ctx, kv, exe):
+    """Escrita (tok/s) sem e com o cache de especialistas, no proprio llama-server: o llama-bench nao tem essa opcao e o
+    ganho depende da placa, da RAM e do modelo. None = nao se aplica (nao e MoE, cabe inteiro na placa ou motor antigo)."""
+    s, meta = load_settings(), gguf.read_meta(MODELS / rel)
+    if not accel.is_moe(meta) or "--moe-cache-fit" not in accel.flags(exe) or int(model_effective(rel, s)["gpu_layers"]) < 999:
+        return None
+    need = gguf.needed(meta, model_bytes(rel), 0, ctx, kv)
+    if need and need + gguf.MARGIN <= free_vram(ENGINE_PROC):
+        return None
+    res = {}
+    for mode in ("off", "on"):
+        task["detail"] = "cache de especialistas " + ("ligado" if mode == "on" else "desligado")
+        eng = EngineProcess(POOL._free_port())
+        try:
+            eng.start(rel, {**s, "moe_force": mode}, no_mtp=True, ctx=ctx, kv=kv)
+            res[mode] = tune.measure_server(eng, ENGINE_HEADERS, lambda: task["cancel"])
+        finally:
+            eng.stop()
+        if task["cancel"]:
+            raise Cancelled()
+    return {**res, "choice": accel.moe_choice(res["off"], res["on"])}
 
 
 def model_effective(rel, s):

@@ -11,7 +11,7 @@ async function openModelSettings(path) {
   $("#msFamily").textContent = t("Família detectada: {f}", { f: t(r.family) }) + (r.family === "Genérico" ? " · " + t("sem recomendação específica (valem as configurações globais)") : "");
   for (const el of $("#msForm").elements) {
     el.value = r.settings[el.name] ?? "";
-    if (el.name !== "ubatch") el.placeholder = r.recommended[el.name] != null ? String(r.recommended[el.name]) : "";
+    if (el.name !== "ubatch" && el.name !== "moe_mode") el.placeholder = r.recommended[el.name] != null ? String(r.recommended[el.name]) : "";
   }
   $("#msFit").textContent = r.fit_ctx == null ? "" : r.fit_ctx ? t("Cabe inteiro na placa com contexto de até {n} tokens (estimativa).", { n: r.fit_ctx.toLocaleString(LANG) })
     : t("Não cabe inteiro na placa: parte do modelo roda na RAM (estimativa).");
@@ -22,7 +22,8 @@ function benchHTML(b) {
   if (!b?.rows?.length) return "";
   const same = (x, y) => x.ubatch === y.ubatch && x.kv === y.kv;
   return `<div class="tbl"><table><thead><tr><th>${esc(t("Ajuste medido"))}</th><th>${esc(t("Leitura"))}</th><th>${esc(t("Escrita"))}</th></tr></thead><tbody>` +
-    b.rows.map(x => `<tr><td>${same(x, b.best) ? "⭐ " : ""}${esc(t("lote {n}", { n: x.ubatch }))}${x.kv !== "f16" ? " · " + esc(t("8 bits")) : ""}</td><td>${esc(x.pp)} tok/s</td><td>${esc(x.tg)} tok/s</td></tr>`).join("") + "</tbody></table></div>";
+    b.rows.map(x => `<tr><td>${same(x, b.best) ? "⭐ " : ""}${esc(t("lote {n}", { n: x.ubatch }))}${x.kv !== "f16" ? " · " + esc(t("8 bits")) : ""}</td><td>${esc(x.pp)} tok/s</td><td>${esc(x.tg)} tok/s</td></tr>`).join("") +
+    (b.moe ? ["off", "on"].map(m => `<tr><td>${b.moe.choice === m ? "⭐ " : ""}${esc(t(m === "on" ? "com cache de especialistas" : "sem cache de especialistas"))}</td><td></td><td>${b.moe[m] ? esc(b.moe[m]) + " tok/s" : "–"}</td></tr>`).join("") : "") + "</tbody></table></div>";
 }
 $("#msTune").onclick = async () => {
   if (!confirm(t("O teste descarrega os modelos e usa a placa por alguns minutos. Feche jogos antes. Começar?"))) return;
