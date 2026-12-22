@@ -91,6 +91,13 @@ async function main() {
   if (await js(`document.querySelector("#settingsModal").classList.contains("open")`)) fail("Configurações não fechou");
   step("Configurações abre e fecha");
 
+  // menu da conversa: fixar no alto
+  await js(`document.querySelector("#chatList .chat-item .more").click()`);
+  await js(`document.querySelector("#ctxMenu button").click()`);
+  if (!(await js(`S.pins.size === 1 && /Fixadas|Pinned/.test(document.querySelector("#chatList").innerText)`))) fail("a conversa não foi fixada");
+  await js(`(() => { S.pins.clear(); lsSet("pins", "[]"); renderChatList(); })()`);
+  step("conversa fixada pelo menu");
+
   await js(`document.querySelector("#newChat").click()`);
   if (await js(`document.querySelectorAll(".msg").length`)) fail("Nova conversa não limpou a tela");
   step("nova conversa");
@@ -112,6 +119,7 @@ async function main() {
   await say("oi do grupo");
   await waitFor(() => js(`!S.generating && S.chat?.group_id`), "a conversa responder dentro do grupo");
   if (!(await js(`document.querySelector("#chatList").innerText.includes("Engine de teste")`))) fail("o grupo não aparece na barra lateral");
+  await waitFor(() => js(`S.status.chats.some(c => c.group_id === S.cgroups[0].id) && document.querySelector("#chatList .cg-head .n").innerText === "1"`), "a conversa aparecer dentro do grupo na lista");
   step("grupos: contexto base salvo e conversa criada dentro do grupo");
 
   // Codex: bate no limite de passos, Continuar até terminar, Parar com o motor ainda lendo o prompt e outra mensagem
@@ -120,7 +128,11 @@ async function main() {
     body: JSON.stringify({ workspaces: [ws], agent_max_steps: 3 }) });
   if (!r.ok) fail("não salvou as configurações do Codex");
   await waitFor(() => js(`refreshStatus().then(() => S.status.settings.agent_max_steps === 3)`), "a tela ler o limite de passos");
-  await js(`document.querySelector('[data-mode="codex"]').click()`);
+  // comandos com "/": Enter escolhe o comando (não envia a mensagem)
+  await js(`(() => { const i = document.querySelector("#input"); i.value = "/cod"; i.dispatchEvent(new Event("input"));
+    i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); })()`);
+  if (!(await js(`S.mode === "codex" && document.querySelector("#input").value === ""`))) fail("/codex não trocou de modo");
+  step("comando /codex troca de modo");
   await waitFor(() => js(`S.mode === "codex" && !!S.workspace`), "o modo Codex com a pasta");
   await js(`document.querySelector("#newChat").click()`);  // conversa limpa para o teste do Codex (a anterior era do grupo)
   const tools = () => js(`S.chat.messages.at(-1).trace.filter(m => m.role === "tool").length`);
@@ -133,6 +145,7 @@ async function main() {
   }
   await waitFor(() => js(`!S.generating && /resultados=</.test(S.chat.messages.at(-1).content)`), "a tarefa longa terminar");
   if (await tools() !== 7 || await js(`S.chat.messages.length`) !== 2) fail("o Continuar não seguiu na mesma resposta");
+  if (!(await js(`document.querySelectorAll(".msg.last details.run details.tool").length >= 2`))) fail("as etapas do Codex não foram agrupadas");
   if (await js(`!!${last("codex-continue")}`)) fail("Continuar ainda aparece depois de terminar");
   step("Codex: parou no limite e o Continuar foi até o fim");
   await say("prefill lento");

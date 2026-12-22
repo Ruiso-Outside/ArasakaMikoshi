@@ -6,48 +6,56 @@
 <title>Arasaka Mikoshi</title>
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ui.css">
 </head>
 <body>
 <div id="app">
   <nav id="rail">
     <div class="rail-logo" title="Arasaka Mikoshi · Arasaka"><img class="logo" src="logo.png" alt=""></div>
     <div class="rail-group" id="modes">
-      <button data-mode="chat" title="Conversa normal (Ctrl+1)"><span class="ri">💬</span><span class="rl">Chat</span></button>
-      <button data-mode="codex" title="Agente que cria e edita arquivos numa pasta liberada (Ctrl+2)"><span class="ri">🛠️</span><span class="rl">Codex</span></button>
-      <button data-mode="image" title="Gerar imagens a partir de uma descrição (Ctrl+3)"><span class="ri">🎨</span><span class="rl">Imagem</span></button>
-      <button data-mode="agents" title="Subagentes e pipes: agentes com ferramentas que trabalham juntos (Ctrl+4)"><span class="ri">👥</span><span class="rl">Agentes</span></button>
+      <button data-mode="chat" title="Conversa normal (Ctrl+1)"><span class="ri" data-ico="chat"></span><span class="rl">Chat</span></button>
+      <button data-mode="codex" title="Agente que cria e edita arquivos numa pasta liberada (Ctrl+2)"><span class="ri" data-ico="code"></span><span class="rl">Codex</span></button>
+      <button data-mode="image" title="Gerar imagens a partir de uma descrição (Ctrl+3)"><span class="ri" data-ico="image"></span><span class="rl">Imagem</span></button>
+      <button data-mode="agents" title="Subagentes e pipes: agentes com ferramentas que trabalham juntos (Ctrl+4)"><span class="ri" data-ico="agents"></span><span class="rl">Agentes</span></button>
     </div>
     <div class="rail-sep"></div>
     <div class="rail-group">
-      <button data-open="kbModal" title="RAG: respostas com base nos seus documentos (Chat, Codex e agentes)"><span class="ri">📚</span><span class="rl">RAG</span></button>
-      <button data-open="modelsModal" title="Modelos, runtime e mídia"><span class="ri">🧠</span><span class="rl">Modelos</span></button>
-      <button id="studioBtn" title="Fine-tuning: treine a sua própria IA (LoRA / QLoRA)"><span class="ri">🧪</span><span class="rl">Fine-tune</span></button>
-      <button id="spritesBtn" title="Sprites: pixel art e folhas de sprites com IA local, direto para o Arasaka Construct"><span class="ri">👾</span><span class="rl">Sprites</span></button>
+      <button data-open="kbModal" title="RAG: respostas com base nos seus documentos (Chat, Codex e agentes)"><span class="ri" data-ico="book"></span><span class="rl">RAG</span></button>
+      <button data-open="modelsModal" title="Modelos, runtime e mídia"><span class="ri" data-ico="chip"></span><span class="rl">Modelos</span></button>
+      <button id="studioBtn" title="Fine-tuning: treine a sua própria IA (LoRA / QLoRA)"><span class="ri" data-ico="flask"></span><span class="rl">Fine-tune</span></button>
+      <button id="spritesBtn" title="Sprites: pixel art e folhas de sprites com IA local, direto para o Arasaka Construct"><span class="ri" data-ico="sprite"></span><span class="rl">Sprites</span></button>
     </div>
     <div class="spacer"></div>
     <div class="rail-group">
-      <button data-open="backupModal" title="Backup das conversas"><span class="ri">💾</span><span class="rl">Backup</span></button>
-      <button data-open="settingsModal" title="Configurações"><span class="ri">⚙️</span><span class="rl">Config</span></button>
+      <button data-open="backupModal" title="Backup das conversas"><span class="ri" data-ico="save"></span><span class="rl">Backup</span></button>
+      <button data-open="settingsModal" title="Configurações"><span class="ri" data-ico="settings"></span><span class="rl">Config</span></button>
     </div>
   </nav>
   <aside id="sidebar">
-    <div class="side-head"><b>Conversas</b><span class="spacer"></span><button id="newGroup" class="icon-btn" title="Grupos de conversas: contexto base salvo que toda conversa do grupo já começa com ele">📁</button><button id="newChat" class="btn small primary" title="Nova conversa (Ctrl+N)">+ Nova</button></div>
-    <input id="chatSearch" class="input" placeholder="Buscar conversas...">
+    <div class="side-head"><b>Conversas</b><span class="spacer"></span><button id="newGroup" class="icon-btn" title="Grupos de conversas: contexto base salvo que toda conversa do grupo já começa com ele"><span data-ico="folder"></span></button></div>
+    <button id="newChat" class="side-new" title="Nova conversa (Ctrl+N)"><span data-ico="compose"></span><span>Nova conversa</span><kbd>Ctrl N</kbd></button>
+    <div class="side-search"><span data-ico="search"></span><input id="chatSearch" class="input" placeholder="Buscar conversas..."></div>
     <nav id="chatList"></nav>
   </aside>
 
   <main id="main">
     <header id="topbar">
-      <button id="toggleSide" class="icon-btn" title="Mostrar/ocultar barra lateral">☰</button>
-      <select id="modelSelect" class="input"></select>
-      <button id="loadBtn" class="btn primary">Carregar</button>
-      <span id="statusPill" class="pill">—</span>
+      <button id="toggleSide" class="icon-btn" title="Mostrar/ocultar conversas (Ctrl+B)"><span data-ico="sidebar"></span></button>
+      <button id="modelBtn" class="model-btn" aria-haspopup="true" aria-expanded="false" title="Escolher e carregar o modelo (Ctrl+M)"><span class="dot"></span><span class="nm" data-noi18n>—</span><span data-ico="down"></span></button>
+      <button id="chatTitle" class="chat-title" title="Renomear a conversa" hidden></button>
       <div class="spacer"></div>
       <button id="constructChip" class="construct-chip" hidden title="Arasaka Construct (MCP): clique para ver a conexão"></button>
       <button id="gpuChip" class="gpu-chip" title="Memória da placa de vídeo em uso (medida real). Clique para ver o painel do sistema."></button>
-      <button id="paletteTop" class="kbd-btn" title="Paleta de comandos">⌘ <span>Ações</span> <kbd>Ctrl K</kbd></button>
-      <button id="exportBtn" class="icon-btn" title="Exportar conversa (.md)">⤓</button>
-      <button id="toggleInspector" class="icon-btn" title="Painel do sistema (Ctrl+I)">▤</button>
+      <button id="paletteTop" class="kbd-btn" title="Paleta de comandos"><span data-ico="search"></span><kbd>Ctrl K</kbd></button>
+      <button id="exportBtn" class="icon-btn" title="Exportar conversa (.md)"><span data-ico="download"></span></button>
+      <button id="toggleInspector" class="icon-btn" title="Painel do sistema (Ctrl+I)"><span data-ico="panel"></span></button>
+      <!-- seletor de modelo: aberto pelo botão acima; o select guarda qual modelo está escolhido -->
+      <div id="modelPop" class="pop model-pop" hidden>
+        <div class="mp-head"><span id="statusPill" class="pill">—</span><button id="loadBtn" class="btn small primary">Carregar</button></div>
+        <div id="modelList" class="mp-list"></div>
+        <div class="mp-foot"><button type="button" data-mp="local">Gerenciar modelos</button><button type="button" data-mp="hf">Baixar modelos</button></div>
+        <select id="modelSelect" hidden></select>
+      </div>
     </header>
     <div id="vramWarn" class="vram-warn" hidden></div>
 
@@ -55,38 +63,41 @@
 
     <footer id="composer">
       <div class="composer-wrap">
-        <div class="composer-tools">
-          <div id="agentsBar" class="mode-bar" hidden>
-            <select id="agentSelect" class="input small-input" title="Subagente ou pipe"></select>
-            <select id="agentsWsSelect" class="input small-input" title="Pasta de trabalho: os subagentes com a ferramenta 📁 leem e escrevem nela"></select>
-            <button class="icon-btn" data-open="agentsModal" title="Criar e editar subagentes e pipes">⚙️</button>
-          </div>
-          <div id="codexBar" class="mode-bar" hidden>
-            <select id="workspaceSelect" class="input small-input"></select>
-            <button class="icon-btn" id="openWorkspace" title="Abrir a pasta no Explorer">📂</button>
-            <button type="button" id="reaChip" class="rea-chip" data-rea="open" hidden></button>
-          </div>
-          <div id="imageBar" class="mode-bar" hidden>
-            <select id="imagePresetSelect" class="input small-input"></select>
-            <select id="imageSizeSelect" class="input small-input" title="Tamanho">
-              <option value="">Tamanho padrão</option>
-              <option value="512x512">512 × 512</option><option value="768x768">768 × 768</option>
-              <option value="1024x1024">1024 × 1024</option><option value="1024x768">1024 × 768 (paisagem)</option>
-              <option value="768x1024">768 × 1024 (retrato)</option><option value="1280x720">1280 × 720 (16:9)</option>
-            </select>
-          </div>
-          <div class="spacer"></div>
-          <select id="kbSelect" class="input small-input kb-select" title="Responder com base nos seus documentos (RAG)"></select>
-          <button id="hubBtn" class="web-toggle" title="Deixar a IA usar os outros módulos da Arasaka Central (criar macros, ler o hardware...)" hidden>🧩 Módulos</button>
-          <button id="webBtn" class="web-toggle" title="Pesquisar na web antes de responder">🌐 Web</button>
-        </div>
-        <div id="attachTray" class="attach-tray"></div>
+        <button id="toBottom" class="to-bottom" title="Ir para o fim da conversa" hidden><span data-ico="arrowDown"></span></button>
+        <div id="slashMenu" class="pop slash-menu" hidden></div>
         <div class="composer-box">
-          <button id="attachBtn" class="icon-btn attach-btn" title="Anexar arquivos (texto, PDF, Office, imagens, áudio, vídeo). Também dá para arrastar ou colar.">📎</button>
-          <input type="file" id="fileInput" multiple hidden>
+          <div id="attachTray" class="attach-tray"></div>
           <textarea id="input" rows="1" placeholder="Escreva sua mensagem... (Enter envia, Shift+Enter quebra linha)"></textarea>
-          <button id="sendBtn" class="btn primary">Enviar</button>
+          <div class="composer-tools">
+            <button id="attachBtn" class="icon-btn attach-btn" title="Anexar arquivos (texto, PDF, Office, imagens, áudio, vídeo). Também dá para arrastar ou colar."><span data-ico="plus"></span></button>
+            <input type="file" id="fileInput" multiple hidden>
+            <div id="agentsBar" class="mode-bar" hidden>
+              <select id="agentSelect" class="input small-input" title="Subagente ou pipe"></select>
+              <select id="agentsWsSelect" class="input small-input" title="Pasta de trabalho: os subagentes com a ferramenta 📁 leem e escrevem nela"></select>
+              <button class="icon-btn" data-open="agentsModal" title="Criar e editar subagentes e pipes"><span data-ico="settings"></span></button>
+            </div>
+            <div id="codexBar" class="mode-bar" hidden>
+              <select id="workspaceSelect" class="input small-input"></select>
+              <button class="icon-btn" id="openWorkspace" title="Abrir a pasta no Explorer"><span data-ico="folderOpen"></span></button>
+              <button type="button" id="reaChip" class="rea-chip" data-rea="open" hidden></button>
+            </div>
+            <div id="imageBar" class="mode-bar" hidden>
+              <select id="imagePresetSelect" class="input small-input"></select>
+              <select id="imageSizeSelect" class="input small-input" title="Tamanho">
+                <option value="">Tamanho padrão</option>
+                <option value="512x512">512 × 512</option><option value="768x768">768 × 768</option>
+                <option value="1024x1024">1024 × 1024</option><option value="1024x768">1024 × 768 (paisagem)</option>
+                <option value="768x1024">768 × 1024 (retrato)</option><option value="1280x720">1280 × 720 (16:9)</option>
+              </select>
+            </div>
+            <select id="kbSelect" class="input small-input kb-select" title="Responder com base nos seus documentos (RAG)"></select>
+            <button id="hubBtn" class="web-toggle" title="Deixar a IA usar os outros módulos da Arasaka Central (criar macros, ler o hardware...)" hidden><span data-ico="puzzle"></span>Módulos</button>
+            <button id="webBtn" class="web-toggle" title="Pesquisar na web antes de responder"><span data-ico="globe"></span>Web</button>
+            <div class="spacer"></div>
+            <button id="sendBtn" class="btn primary" title="Enviar (Enter)" aria-label="Enviar"><span data-ico="send"></span></button>
+          </div>
         </div>
+        <div id="heroTips" class="hero-tips" hidden></div>
       </div>
       <div id="statsBar" class="stats-bar"></div>
       <div id="hint" class="hint"></div>
@@ -236,16 +247,16 @@
     <div class="modal-head"><h3>Configurações</h3><button class="icon-btn" data-close>✕</button></div>
     <form id="settingsForm" class="settings-layout">
       <nav class="set-nav">
-        <button type="button" class="set-tab active" data-set-tab="general"><span>🖥️</span> Geral</button>
-        <button type="button" class="set-tab" data-set-tab="quick"><span>⚡</span> Pergunta rápida</button>
-        <button type="button" class="set-tab" data-set-tab="jarvis"><span>🎙️</span> Assistente de voz</button>
-        <button type="button" class="set-tab" data-set-tab="chat"><span>💬</span> Conversa</button>
-        <button type="button" class="set-tab" data-set-tab="engine"><span>🧠</span> Modelo e runtime</button>
-        <button type="button" class="set-tab" data-set-tab="codex"><span>🛠️</span> Codex</button>
-        <button type="button" class="set-tab" data-set-tab="mcp"><span>🔌</span> Ferramentas MCP</button>
-        <button type="button" class="set-tab" data-set-tab="media"><span>🎨</span> Áudio e imagem</button>
-        <button type="button" class="set-tab" data-set-tab="web"><span>🌐</span> Pesquisa na web</button>
-        <button type="button" class="set-tab" data-set-tab="api"><span>🔗</span> Integrações</button>
+        <button type="button" class="set-tab active" data-set-tab="general"><span data-ico="monitor"></span> Geral</button>
+        <button type="button" class="set-tab" data-set-tab="quick"><span data-ico="bolt"></span> Pergunta rápida</button>
+        <button type="button" class="set-tab" data-set-tab="jarvis"><span data-ico="mic"></span> Assistente de voz</button>
+        <button type="button" class="set-tab" data-set-tab="chat"><span data-ico="chat"></span> Conversa</button>
+        <button type="button" class="set-tab" data-set-tab="engine"><span data-ico="chip"></span> Modelo e runtime</button>
+        <button type="button" class="set-tab" data-set-tab="codex"><span data-ico="code"></span> Codex</button>
+        <button type="button" class="set-tab" data-set-tab="mcp"><span data-ico="plug"></span> Ferramentas MCP</button>
+        <button type="button" class="set-tab" data-set-tab="media"><span data-ico="image"></span> Áudio e imagem</button>
+        <button type="button" class="set-tab" data-set-tab="web"><span data-ico="globe"></span> Pesquisa na web</button>
+        <button type="button" class="set-tab" data-set-tab="api"><span data-ico="link"></span> Integrações</button>
       </nav>
       <div class="set-body">
         <section class="set-pane active" data-set-pane="general">
@@ -522,7 +533,7 @@
           <div id="agentList" class="list"></div>
         </div>
         <div class="side-sec">
-          <div class="row between"><b>👥 Pipes</b><button class="btn small" id="newGroup">+ Novo</button></div>
+          <div class="row between"><b>👥 Pipes</b><button class="btn small" id="newPipe">+ Novo</button></div>
           <div id="groupList" class="list"></div>
         </div>
         <div class="side-sec">
@@ -646,8 +657,20 @@
   </div>
 </div>
 
-<div id="toast"></div>
+<!-- Atalhos de teclado -->
+<div class="modal" id="keysModal">
+  <div class="modal-card">
+    <div class="modal-head"><h3>Atalhos de teclado</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="modal-body" id="keysBody"></div>
+  </div>
+</div>
+
+<!-- Menu de contexto (conversas) -->
+<div id="ctxMenu" class="pop ctx-menu" role="menu" hidden></div>
+
+<div id="toast" role="status"></div>
 <script src="i18n.js"></script>
+<script src="icons.js"></script>
 <script src="piphin-bridge.js"></script>
 <script src="common.js"></script>
 <script src="attach.js"></script>
@@ -658,5 +681,6 @@
 <script src="workspace.js"></script>
 <script src="studio.js"></script>
 <script src="sprites.js"></script>
+<script src="ui.js"></script>
 </body>
 </html>

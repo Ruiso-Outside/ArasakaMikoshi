@@ -140,7 +140,6 @@
 /* barra do topo: cabe na área do módulo sem rolagem lateral */
 .in-piphin #topbar { background: var(--p-bg); backdrop-filter: none; min-height: 52px; border-bottom: 1px solid var(--p-line); min-width: 0; }
 .in-piphin #topbar .pill { min-width: 0; flex: 0 1 auto; }
-.in-piphin #modelSelect { min-width: 150px; max-width: 280px; flex: 0 1 auto; }
 .in-piphin .icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 2px; color: var(--p-text-2); }
 .in-piphin .icon-btn .i { font-size: 18px; }
 .in-piphin .icon-btn:hover { background: var(--p-hover); color: var(--p-text); }
@@ -167,9 +166,8 @@
 .in-piphin .code-h { background: var(--p-surface-2); }
 
 /* no Hub, Ctrl+K abre a paleta do Hub: o botão da paleta do LLM fica só com o ícone */
-.in-piphin #paletteTop span, .in-piphin #paletteTop kbd { display: none; }
+.in-piphin #paletteTop span:not([data-ico]), .in-piphin #paletteTop kbd { display: none; }
 .in-piphin #paletteTop { min-width: 34px; }
-.in-piphin #statusPill { min-width: 110px; }
 
 /* tema Arasaka: cor e nome deste módulo na barra superior */
 :root { --p-module: #ff0000; --ara-tag: "MIKOSHI"; }

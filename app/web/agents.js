@@ -189,7 +189,7 @@ $("#agentList").onclick = $("#groupList").onclick = e => {
   const [type, id] = it.dataset.edit.split(":"); editItem(type, id);
 };
 $("#newAgent").onclick = () => editItem("agent", null);
-$("#newGroup").onclick = () => editItem("group", null);
+$("#newPipe").onclick = () => editItem("group", null);
 $$("[data-tpl]").forEach(b => b.onclick = async () => {
   const r = await post("/api/agents/template", { kind: b.dataset.tpl });
   AG.doc = r.doc; renderAgentSelect(); editItem("group", r.group_id); toast("Pipe criado! Edite à vontade ou use no chat.");
@@ -285,7 +285,7 @@ async function runGroup(group) {
 
 function groupMsgHTML(msg, idx, isLast, streaming) {
   const live = streaming ? (msg.loadingModel ? t("⏳ carregando {model}...", { model: esc(msg.loadingModel.model) }) : msg.stats?.tokens ? `⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : t("começando...")) : "";
-  let h = `<div class="msg assistant group-msg ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">👥 ${esc(msg.group.icon)} ${esc(msg.group.name)} · ${esc(msg.model || "")}${live ? `<span class="live">${live}</span>` : ""}</div><div class="g-steps">`;
+  let h = `<div class="msg assistant group-msg ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">${esc(msg.group.icon)} ${esc(msg.group.name)} · ${esc(msg.model || "")}${live ? `<span class="live">${live}</span>` : ""}</div><div class="g-steps">`;
   for (const s of msg.steps) {
     if (s.type === "retry") { h += `<div class="g-retry">${t("🔁 O validador reprovou: refazendo (tentativa {n})", { n: s.attempt })}</div>`; continue; }
     const verdict = s.verdict === "APROVADO" ? '<span class="verdict ok">✅ Aprovado</span>' : s.verdict === "REPROVADO" ? '<span class="verdict bad">❌ Reprovado</span>' : "";
@@ -296,7 +296,7 @@ function groupMsgHTML(msg, idx, isLast, streaming) {
     if (s.web) h += webBoxHTML(s.web, s.status === "running");
     if (s.reasoning) h += `<details class="think"><summary>Raciocínio</summary><div class="think-body">${esc(s.reasoning)}</div></details>`;
     if (s.parts?.some(p => p.type !== "text")) { // subagente com ferramentas: texto e ferramentas na ordem
-      h += `<div class="steps">${s.parts.map((p, pi) => p.type === "text" ? (p.text.trim() ? `<div class="content">${md(p.text)}</div>` : "") : stepHTML(p, `${s.index}-${pi}`)).join("")}${s.status === "running" ? '<div class="cursor"></div>' : ""}</div></div>`;
+      h += `<div class="steps">${stepsHTML(s.parts, `${idx}:${s.index}.${s.attempt || 1}`, s.status === "running", pi => `${s.index}-${pi}`)}${s.status === "running" ? '<div class="cursor"></div>' : ""}</div></div>`;
       continue;
     }
     const shown = s.role === "validator" ? s.text.replace(/\n?\**\s*VEREDITO\s*[:\-–][^\n]*/gi, "").trim() : s.text;
@@ -306,6 +306,6 @@ function groupMsgHTML(msg, idx, isLast, streaming) {
   h += "</div>";
   if (!streaming && msg.approved === false) h += `<div class="err">⚠ O validador não aprovou o resultado, mesmo depois das tentativas extras. Veja o feedback acima.</div>`;
   if (msg.error) h += `<div class="err">${esc(msg.error)}</div>`;
-  if (!streaming) h += `<div class="actions"><button data-act="copy">Copiar resultado</button>${isLast ? '<button data-act="regen">Refazer</button>' : ""}<button data-act="del">Excluir</button>${statsHTML(msg.stats)}</div>`;
+  if (!streaming) h += `<div class="actions">${actBtn("copy", "copy", "Copiar resultado")}${isLast ? actBtn("regen", "refresh", "Refazer") : ""}${actBtn("del", "trash", "Excluir")}${statsHTML(msg.stats)}</div>`;
   return h + "</div>";
 }

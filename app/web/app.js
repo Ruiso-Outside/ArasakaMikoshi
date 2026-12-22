@@ -20,6 +20,8 @@ const S = {
   cgroups: [],         // grupos de conversas (contexto base salvo)
   cgOpen: new Set(),   // grupos abertos na barra lateral
   cgActive: "",        // grupo da conversa nova ("" = sem grupo)
+  pins: new Set((() => { try { return JSON.parse(ls("pins", "[]")); } catch { return []; } })()),  // conversas fixadas
+  openRuns: new Set(), // blocos de etapas que a pessoa abriu
 };
 
 // ------------------------------------------------------------------ util
@@ -100,8 +102,9 @@ function renderTopbar() {
   pill.title = e.error || (extras.length ? t("Modelos extras (agentes / pergunta rápida):") + "\n" + extras.map(x => `• ${x.name} · ${(x.device || "gpu").toUpperCase()}${x.state === "loading" ? " (carregando)" : ""}`).join("\n") : "");
   const loadedSelected = (e.state === "ready" || e.state === "loading") && sel.value === e.model;
   btn.textContent = loadedSelected ? (e.state === "loading" ? "Cancelar" : "Descarregar") : "Carregar";
-  btn.className = "btn " + (loadedSelected ? "" : "primary");
+  btn.className = "btn small " + (loadedSelected ? "" : "primary");
   btn.disabled = !st.models.length;
+  if (typeof renderShell === "function") renderShell();
   updateHint();
 }
 
@@ -194,7 +197,7 @@ function updateHint() {
     else if (!Object.values(im.presets).some(p => p.installed)) h = "Baixe um modelo de imagem em Modelos → Mídia.";
   } else if (!Object.keys(st.backends).length) h = "Primeiro passo: abra Modelos → Runtime e instale o runtime.";
   else if (!st.models.length) h = "Baixe um modelo em Modelos → Baixar modelos.";
-  else if (st.engine.state !== "ready") h = st.engine.state === "loading" ? "Carregando modelo na memória..." : "Selecione um modelo e clique em Carregar.";
+  else if (st.engine.state !== "ready") h = st.engine.state === "loading" ? "Carregando modelo na memória..." : "Escolha um modelo no topo para começar.";
   else if (S.mode === "codex" && !S.workspace) h = t("Escolha ou adicione uma pasta para o Codex trabalhar.");
   $("#hint").textContent = h;
 }
@@ -244,16 +247,16 @@ function renderModeBars() {
   const hasMcp = mcpEnabled().length > 0;
   if (S.workspace && !wss.includes(S.workspace) && !(S.workspace === "__mcp" && hasMcp)) S.workspace = "";
   if (!S.workspace && wss.length) S.workspace = wss[0];
-  const wsOpts = (wss.length ? wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>📁 ${esc(baseName(w))}</option>`).join("")
+  const wsOpts = (wss.length ? wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>${esc(baseName(w))}</option>`).join("")
     : '<option value="">Nenhuma pasta liberada</option>') +
-    (hasMcp ? `<option value="__mcp" ${S.workspace === "__mcp" ? "selected" : ""}>🔌 ${esc(t("Sem pasta: só ferramentas MCP"))}</option>` : "") +
+    (hasMcp ? `<option value="__mcp" ${S.workspace === "__mcp" ? "selected" : ""}>${esc(t("Sem pasta: só ferramentas MCP"))}</option>` : "") +
     '<option value="__add">+ Adicionar pasta...</option>';
   const ws = $("#workspaceSelect");
   if (ws.dataset.sig !== wsOpts + S.workspace) { ws.innerHTML = wsOpts; ws.dataset.sig = wsOpts + S.workspace; ws.title = S.workspace; }
   // pasta de trabalho dos subagentes (mesmas pastas; os subagentes com 📁 trabalham nela)
   const aw = $("#agentsWsSelect");
   if (aw) {
-    const aOpts = (wss.length ? wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>📁 ${esc(baseName(w))}</option>`).join("")
+    const aOpts = (wss.length ? wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>${esc(baseName(w))}</option>`).join("")
       : '<option value="">Sem pasta de trabalho</option>') + '<option value="__add">+ Adicionar pasta...</option>';
     if (aw.dataset.sig !== aOpts + S.workspace) { aw.innerHTML = aOpts; aw.dataset.sig = aOpts + S.workspace; }
     aw.hidden = !wss.length && !S.workspace;
@@ -300,17 +303,20 @@ function renderChatList() {
                   ["Últimos 30 dias", c => c.updated >= today - 29 * 86400], ["Mais antigas", () => true]];
   const used = new Set(); let html = "";
   const chatItem = c =>
-    `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear">
-      ${chatGroupName(c) ? `<span class="cg-dot" title="Grupo: ${esc(chatGroupName(c))}">📁</span>` : ""}<span class="t">${esc(c.title || "Sem título")}</span><button class="x" title="Excluir">✕</button></div>`;
+    `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear"><span class="t">${esc(c.title || "Sem título")}</span><button class="more" title="Opções da conversa">${ico("more")}</button></div>`;
+  // fixadas no alto (guardadas neste PC)
+  const pinned = list.filter(c => S.pins.has(c.id)); pinned.forEach(c => used.add(c.id));
+  if (pinned.length) html += `<div class="chat-group">Fixadas</div>` + pinned.map(chatItem).join("");
   // grupos de conversas (contexto base salvo)
   if (S.cgroups.length) {
     html += `<div class="chat-group">Grupos</div>`;
     for (const g of S.cgroups) {
-      const open = S.cgOpen.has(g.id);
-      const inside = list.filter(c => c.group_id === g.id); inside.forEach(c => used.add(c.id));
+      const inside = list.filter(c => c.group_id === g.id && !used.has(c.id)); inside.forEach(c => used.add(c.id));
+      if (S.chatFilter && !inside.length) continue; // na busca, só os grupos com resultado (e já abertos)
+      const open = !!S.chatFilter || S.cgOpen.has(g.id);
       html += `<div class="cg-section">
         <div class="cg-head ${open ? "open" : ""}" data-cg="${esc(g.id)}" title="${esc(g.name)}${g.context ? " — tem contexto base" : ""}">
-          <span class="arrow">▶</span>📁<span class="nm">${esc(g.name)}</span><span class="n">${inside.length}</span><button class="x" title="Excluir grupo (as conversas continuam)">✕</button></div>
+          <span class="arrow">${ico("right")}</span>${ico("folder")}<span class="nm">${esc(g.name)}</span><span class="n">${inside.length}</span><button class="x" title="Excluir grupo (as conversas continuam)">${ico("trash")}</button></div>
         <div class="cg-acts"><button data-cgnew="${esc(g.id)}">+ Nova conversa aqui</button><button data-cgedit="${esc(g.id)}">✎ Editar</button></div>`;
       if (open)
         html += inside.length ? inside.map(chatItem).join("") : `<div class="cg-empty">Nenhuma conversa neste grupo ainda.</div>`;
@@ -322,6 +328,7 @@ function renderChatList() {
     if (!g.length) continue;
     html += `<div class="chat-group">${label}</div>` + g.map(chatItem).join("");
   }
+  if (!used.size) html += `<div class="side-empty">${S.chatFilter ? "Nada encontrado." : "As suas conversas aparecem aqui."}</div>`;
   if ($("#chatList").dataset.sig !== html) { $("#chatList").innerHTML = html; $("#chatList").dataset.sig = html; }
 }
 
@@ -329,7 +336,7 @@ $("#chatList").addEventListener("click", async ev => {
   const head = ev.target.closest(".cg-head");
   if (head) {
     const gid = head.dataset.cg;
-    if (ev.target.classList.contains("x")) {
+    if (ev.target.closest(".x")) {
       if (!confirm(t("Excluir este grupo? As conversas dele continuam existindo (só perdem o contexto base)."))) return;
       await api("/api/cgroups/" + gid, { method: "DELETE" });
       S.cgOpen.delete(gid);
@@ -348,18 +355,23 @@ $("#chatList").addEventListener("click", async ev => {
   if (cgEdit) return openCgEdit(S.cgroups.find(g => g.id === cgEdit.dataset.cgedit) || null);
   const item = ev.target.closest(".chat-item"); if (!item) return;
   const id = item.dataset.id;
-  if (ev.target.classList.contains("x")) {
-    if (!confirm(t("Excluir esta conversa (e os arquivos anexados nela)?"))) return;
-    await api("/api/chats/" + id, { method: "DELETE" });
-    if (S.chat?.id === id) newChat();
-    return refreshStatus();
-  }
+  if (ev.target.closest(".more")) return openChatMenu(id, ev.target.closest(".more"));
+  if (ev.target.closest("input")) return; // renomeando
   if (S.generating) return toast("Aguarde terminar ou clique em Parar.");
   S.chat = await api("/api/chats/" + id);
   renderMessages(); renderChatList();
 });
-$("#chatList").addEventListener("dblclick", async ev => {
-  const item = ev.target.closest(".chat-item"); if (!item) return;
+async function deleteChat(id) {
+  if (S.generating && S.chat?.id === id) return toast("Aguarde terminar ou clique em Parar.");
+  if (!confirm(t("Excluir esta conversa (e os arquivos anexados nela)?"))) return;
+  await api("/api/chats/" + id, { method: "DELETE" });
+  if (S.pins.delete(id)) lsSet("pins", JSON.stringify([...S.pins]));
+  if (S.chat?.id === id) newChat();
+  refreshStatus();
+}
+$("#chatList").addEventListener("dblclick", ev => { const it = ev.target.closest(".chat-item"); if (it && !ev.target.closest("input, .more")) renameChat(it.dataset.id); });
+async function renameChat(id) {
+  const item = $(`.chat-item[data-id="${CSS.escape(id)}"]`); if (!item || S.renaming) return;
   const c = item.dataset.id === S.chat?.id ? S.chat : await api("/api/chats/" + item.dataset.id);
   const span = item.querySelector(".t");
   const inp = document.createElement("input"); inp.className = "input rename"; inp.value = c.title || "";
@@ -371,7 +383,7 @@ $("#chatList").addEventListener("dblclick", async ev => {
   };
   inp.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") { e.stopPropagation(); finish(false); } };
   inp.onblur = () => finish(true);
-});
+}
 $("#chatSearch").oninput = e => { S.chatFilter = e.target.value.toLowerCase(); renderChatList(); };
 
 function newChat() {
@@ -518,12 +530,14 @@ function statsHTML(s) {
   return `<span class="stats" title="${s.prompt !== undefined ? t("Entrada: {a} tokens ({c} reaproveitados do cache)\nSaída: {b} tokens", { a: s.prompt + (s.cached || 0), c: s.cached || 0, b: s.tokens }) : ""}">${t("{tps} tok/s · {n} tokens gerados", { tps: s.tps.toFixed(1), n: fmtNum(s.tokens) })}${s.prompt !== undefined ? t(" · {n} de entrada", { n: fmtNum(s.prompt + (s.cached || 0)) }) : ""}</span>`;
 }
 
+const actBtn = (act, icon, label) => `<button data-act="${act}" class="ib" title="${label}" aria-label="${esc(t(label))}">${ico(icon)}</button>`;
+
 function msgHTML(msg, idx, isLast) {
   const streaming = isLast && S.generating && msg.role === "assistant";
   if (msg.role === "user") {
     return `<div class="msg user ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">Você</div>
       ${attachmentsHTML(msg.attachments)}${msg.content ? `<div class="bubble">${esc(msg.content)}</div>` : ""}
-      <div class="actions"><button data-act="copy">Copiar</button><button data-act="edit">Editar</button><button data-act="del">Excluir</button></div></div>`;
+      <div class="actions">${actBtn("copy", "copy", "Copiar")}${actBtn("edit", "edit", "Editar")}${actBtn("del", "trash", "Excluir")}</div></div>`;
   }
   if (msg.mode === "image") return imageMsgHTML(msg, idx, isLast, streaming);
   if (msg.mode === "codex") return codexMsgHTML(msg, idx, isLast, streaming);
@@ -545,21 +559,21 @@ function msgHTML(msg, idx, isLast) {
   if (reasoning) html += `<details class="think" ${thinking ? "open" : ""}><summary>${thinking ? "Pensando..." : "Raciocínio"}</summary><div class="think-body">${esc(thinking && reasoning.length > 6000 ? "…" + reasoning.slice(-6000) : reasoning)}</div></details>`;
   html += `<div class="content ${streaming ? "cursor" : ""}">${linkDocCitations(linkCitations(md(content), msg.web?.sources), msg.kb?.sources)}</div>`;
   if (msg.error) html += `<div class="err">${esc(msg.error)}</div>`;
-  if (!streaming) html += `<div class="actions"><button data-act="copy">Copiar</button><button data-act="speak" title="Ler em voz alta">🔊</button>${isLast ? '<button data-act="regen">Regenerar</button><button data-act="continue">Continuar</button>' : ""}<button data-act="del">Excluir</button>${statsHTML(msg.stats)}</div>`;
+  if (!streaming) html += `<div class="actions">${actBtn("copy", "copy", "Copiar")}${actBtn("speak", "sound", "Ler em voz alta")}${isLast ? actBtn("regen", "refresh", "Regenerar") + actBtn("continue", "play", "Continuar") : ""}${actBtn("del", "trash", "Excluir")}${statsHTML(msg.stats)}</div>`;
   return html + "</div>";
 }
 
 // ---- Codex
 const TOOL_LABEL = {
-  list_files: a => ["📂", `Listou <code>${esc(a.path || ".")}</code>`],
-  read_file: a => ["📄", `Leu <code>${esc(a.path)}</code>${a.start_line ? ` <small>${t("(linhas {a}–{b})", { a: a.start_line, b: a.end_line || t("fim") })}</small>` : ""}`],
-  write_file: a => ["✏️", `Escreveu <code>${esc(a.path)}</code> <small>${t("({n} linhas)", { n: (a.content || "").replace(/\n$/, "").split("\n").length })}</small>`],
-  edit_file: a => ["🔧", `Editou <code>${esc(a.path)}</code>`],
-  search_files: a => ["🔎", `Buscou <code>${esc(a.pattern)}</code>${a.glob ? ` em <code>${esc(a.glob)}</code>` : ""}`],
-  delete_path: a => ["🗑️", `Apagar <code>${esc(a.path)}</code>`],
-  run_command: a => ["▶️", `<code>${esc(a.command)}</code>`],
-  generate_image: a => ["🎨", `Gerar imagem <code>${esc(a.path)}</code>`],
-  search_knowledge: a => ["📚", `${t("Buscou na base:")} <code>${esc(a.query || "")}</code>`],
+  list_files: a => [ico("folder"), `Listou <code>${esc(a.path || ".")}</code>`],
+  read_file: a => [ico("file"), `Leu <code>${esc(a.path)}</code>${a.start_line ? ` <small>${t("(linhas {a}–{b})", { a: a.start_line, b: a.end_line || t("fim") })}</small>` : ""}`],
+  write_file: a => [ico("edit"), `Escreveu <code>${esc(a.path)}</code> <small>${t("({n} linhas)", { n: (a.content || "").replace(/\n$/, "").split("\n").length })}</small>`],
+  edit_file: a => [ico("edit"), `Editou <code>${esc(a.path)}</code>`],
+  search_files: a => [ico("search"), `Buscou <code>${esc(a.pattern)}</code>${a.glob ? ` em <code>${esc(a.glob)}</code>` : ""}`],
+  delete_path: a => [ico("trash"), `Apagar <code>${esc(a.path)}</code>`],
+  run_command: a => [ico("code"), `<code>${esc(a.command)}</code>`],
+  generate_image: a => [ico("image"), `Gerar imagem <code>${esc(a.path)}</code>`],
+  search_knowledge: a => [ico("book"), `${t("Buscou na base:")} <code>${esc(a.query || "")}</code>`],
 };
 function toolBody(step) {
   const a = step.args || {}; let b = "";
@@ -576,8 +590,8 @@ function stepHTML(step, si) {
   if (step.type === "reasoning") return `<details class="think" data-si="${si}" ${step._open ? "open" : ""}><summary>Raciocínio</summary><div class="think-body">${esc(step.text)}</div></details>`;
   if (step.type === "notice") return `<div class="notice ${step.level === "error" ? "bad" : ""}">${esc(trText(step.text))}</div>`;
   const ml = mcpToolLabel(step.name);
-  const [icon, label] = ml ? ["🔌", esc(ml)] : (TOOL_LABEL[step.name] || (() => ["🔧", esc(step.name)]))(step.args || {});
-  const mark = { running: '<span class="spin"></span>', approval: "⏸", ok: "✓", error: "✗" }[step.status] || "";
+  const [icon, label] = ml ? [ico("plug"), esc(ml)] : (TOOL_LABEL[step.name] || (() => [ico("wrench"), esc(step.name)]))(step.args || {});
+  const mark = { running: '<span class="spin"></span>', approval: "⏸", ok: ico("check"), error: ico("x") }[step.status] || "";
   const open = step.status === "approval" || step._open;
   let h = `<details class="tool ${step.status}" data-si="${si}" ${open ? "open" : ""}><summary><span class="ti">${icon}</span><span class="tl">${label}</span><span class="ts">${mark}</span></summary><div class="tool-body">${toolBody(step)}</div></details>`;
   if (step.status === "approval") {
@@ -586,24 +600,52 @@ function stepHTML(step, si) {
   }
   return h;
 }
+// Etapas do agente: depois de prontas, as seguidas viram uma linha só ("6 etapas · 3 leituras · 1 edição") que abre ao clicar.
+// Enquanto ele trabalha, aparecem as últimas; as anteriores ficam recolhidas. Pedidos de confirmação nunca são escondidos.
+const STEP_KIND = { list_files: "leitura", read_file: "leitura", search_files: "busca", search_knowledge: "busca", write_file: "edição", edit_file: "edição",
+  delete_path: "exclusão", run_command: "comando", generate_image: "imagem" };
+const STEP_PLURAL = { leitura: "leituras", busca: "buscas", "edição": "edições", "exclusão": "exclusões", comando: "comandos", imagem: "imagens", ferramenta: "ferramentas" };
+function stepsHTML(steps, key, streaming, siOf = i => i) {
+  let h = "";
+  const foldAll = ls("steps", "fold") !== "all";
+  for (let i = 0; i < steps.length;) {
+    if (steps[i].type !== "tool" && steps[i].type !== "reasoning") { h += stepHTML(steps[i], siOf(i)); i++; continue; }
+    let j = i; while (j < steps.length && (steps[j].type === "tool" || steps[j].type === "reasoning")) j++;
+    const busy = streaming && j === steps.length;
+    let cut = busy ? Math.max(i, j - 4) : j;
+    for (let k = i; k < cut; k++) if (["approval", "running"].includes(steps[k].status)) { cut = k; break; }
+    const tools = steps.slice(i, cut).filter(s => s.type === "tool");
+    if (foldAll && tools.length >= 2) h += stepRunHTML(steps, i, cut, tools, `${key}:${i}`, siOf); else cut = i;
+    for (let k = cut; k < j; k++) h += stepHTML(steps[k], siOf(k));
+    i = j;
+  }
+  return h;
+}
+function stepRunHTML(steps, from, to, tools, id, siOf) {
+  const count = {}; let bad = 0;
+  for (const s of tools) { const k = STEP_KIND[s.name] || "ferramenta"; count[k] = (count[k] || 0) + 1; if (s.status === "error") bad++; }
+  const detail = Object.entries(count).map(([k, n]) => `<span>${n} ${esc(t(n > 1 ? STEP_PLURAL[k] : k))}</span>`).join("");
+  let body = ""; for (let k = from; k < to; k++) body += stepHTML(steps[k], siOf(k));
+  return `<details class="run" data-run="${esc(id)}" ${S.openRuns.has(id) ? "open" : ""}><summary>${ico("steps")}<b>${t("{n} etapas", { n: tools.length })}</b><span class="run-k">${detail}</span>${bad ? `<span class="run-bad">${t(bad > 1 ? "{n} falharam" : "{n} falhou", { n: bad })}</span>` : ""}${ico("right")}</summary><div class="run-body">${body}</div></details>`;
+}
 function codexMsgHTML(msg, idx, isLast, streaming) {
   const live = streaming ? (msg.stats?.tokens ? `⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : "pensando...") : "";
-  let h = `<div class="msg assistant codex ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">🛠️ Codex · ${esc(msg.model || "")} ${msg.workspace === "__mcp" ? '<span class="ws-tag">🔌 MCP</span>' : `<span class="ws-tag" title="${esc(msg.workspace)}">📁 ${esc(baseName(msg.workspace))}</span>`}${live ? `<span class="live">${live}</span>` : ""}</div>`;
-  h += `<div class="steps">${(msg.steps || []).map(stepHTML).join("")}${streaming ? '<div class="cursor"></div>' : ""}</div>`;
+  let h = `<div class="msg assistant codex ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">Codex · ${esc(msg.model || "")} ${msg.workspace === "__mcp" ? '<span class="ws-tag">MCP</span>' : `<span class="ws-tag" title="${esc(msg.workspace)}">${esc(baseName(msg.workspace))}</span>`}${live ? `<span class="live">${live}</span>` : ""}</div>`;
+  h += `<div class="steps">${stepsHTML(msg.steps || [], String(idx), streaming)}${streaming ? '<div class="cursor"></div>' : ""}</div>`;
   if (msg.error) h += `<div class="err">${esc(msg.error)}</div>`;
   if (!streaming) h += checkpointHTML(msg);
   const ck = msg.checkpoint?.changes?.length ? `<button data-act="ck-diff">🔍 Ver alterações</button>${msg.checkpoint.undone ? "" : '<button data-act="ck-undo">↩ Desfazer alterações</button>'}` : "";
   // parou no limite de passos (ou com erro) no meio do trabalho: retoma de onde parou, sem repetir nada
   const resumable = isLast && msg.trace?.length && (msg.stopped === "limit" || msg.stopped === "error" || msg.error) && msg.trace.at(-1).role === "tool";
   const stuck = isLast && (msg.stopped || msg.error || !msg.content);
-  if (!streaming) h += `<div class="actions">${resumable ? `<button data-act="codex-continue" class="primary">${t("▶ Continuar")}</button>` : ""}<button data-act="copy">Copiar</button>${ck}${msg.workspace === "__mcp" ? "" : '<button data-act="open-ws">Abrir pasta</button>'}${isLast ? '<button data-act="regen">Refazer</button>' : ""}${stuck ? `<button data-act="codex-reset" title="${t("Cancela o que ainda estiver rodando no motor e limpa o estado do Codex desta conversa")}">${t("🔓 Destravar")}</button>` : ""}<button data-act="del">Excluir</button>${statsHTML(msg.stats)}</div>`;
+  if (!streaming) h += `<div class="actions">${resumable ? `<button data-act="codex-continue" class="primary">${t("▶ Continuar")}</button>` : ""}${actBtn("copy", "copy", "Copiar")}${msg.workspace === "__mcp" ? "" : actBtn("open-ws", "folderOpen", "Abrir pasta")}${isLast ? actBtn("regen", "refresh", "Refazer") : ""}${stuck ? `<button data-act="codex-reset" title="${t("Cancela o que ainda estiver rodando no motor e limpa o estado do Codex desta conversa")}">${t("🔓 Destravar")}</button>` : ""}${actBtn("del", "trash", "Excluir")}${ck}${statsHTML(msg.stats)}</div>`;
   return h + "</div>";
 }
 
 // ---- Imagem
 function imageMsgHTML(msg, idx, isLast, streaming) {
   const im = msg.image || {};
-  let h = `<div class="msg assistant ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">🎨 ${esc(im.presetName || "Imagem")}</div>`;
+  let h = `<div class="msg assistant ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">${esc(im.presetName || "Imagem")}</div>`;
   if (im.id) {
     h += `<div class="gen-img"><img src="/api/uploads/${im.id}" data-zoom alt="${esc(im.prompt)}"></div>
       <details class="gen-meta"><summary>Seed ${im.seed} · ${im.seconds}s</summary><div><b>Pedido:</b> ${esc(im.prompt)}</div>${im.final_prompt && im.final_prompt !== im.prompt ? `<div><b>Prompt usado:</b> ${esc(im.final_prompt)}</div>` : ""}</details>`;
@@ -621,26 +663,25 @@ function imageMsgHTML(msg, idx, isLast, streaming) {
 
 // tela inicial própria de cada modo: ícone, título, para que serve e sugestões clicáveis
 const MODE_HERO = {
-  chat: { icon: "💬", title: "Chat", sub: "Converse com o modelo. Anexe arquivos, imagens, áudios e vídeos com 📎 ou arrastando.",
+  chat: { icon: "chat", title: "Como posso ajudar?", sub: "Converse com o modelo. Anexe arquivos, imagens, áudios e vídeos com + ou arrastando.",
     tips: ["Explique este código passo a passo", "Resuma o texto que eu vou colar", "Me ajude a planejar um jogo no Roblox"] },
-  codex: { icon: "🛠️", title: "Codex", sub: "O agente cria e edita arquivos na pasta escolhida ao lado, roda comandos e testa. Com uma base 📚, ele consulta os seus documentos.",
+  codex: { icon: "code", title: "O que vamos construir?", sub: "O agente cria e edita arquivos na pasta escolhida abaixo, roda comandos e testa. Com uma base 📚, ele consulta os seus documentos.",
     tips: ["Crie um jogo da cobrinha em HTML", "Encontre e corrija o erro deste projeto", "Explique a estrutura desta pasta"] },
-  image: { icon: "🎨", title: "Imagem", sub: "Descreva a imagem (em português mesmo). O modelo de texto melhora a descrição antes de gerar.",
+  image: { icon: "image", title: "O que vamos desenhar?", sub: "Descreva a imagem (em português mesmo). O modelo de texto melhora a descrição antes de gerar.",
     tips: ["Um castelo flutuante ao pôr do sol, estilo pintura", "Ícone de app de um raio neon, fundo escuro", "Textura de pedra para um jogo"] },
-  agents: { icon: "👥", title: "Agentes", sub: "Subagentes com ferramentas (arquivos, MCP, web) que trabalham sozinhos ou em pipe: cada um faz a sua parte, podem se delegar e o validador confere.",
+  agents: { icon: "agents", title: "Qual tarefa a equipe vai resolver?", sub: "Subagentes com ferramentas (arquivos, MCP, web) que trabalham sozinhos ou em pipe: cada um faz a sua parte, podem se delegar e o validador confere.",
     tips: ["Crie um problema de matemática nível médio", "Escreva um texto sobre energia solar", "Planeje e programe uma calculadora"] },
 };
 function modeHeroHTML() {
   const h = MODE_HERO[S.mode] || MODE_HERO.chat;
   const extra = S.mode === "agents" && !AG.doc.agents.length
     ? `<button class="btn primary" data-open-agents>${t("Criar o primeiro agente")}</button>` : "";
-  return `<div class="hero"><div class="hero-icon">${h.icon}</div><h2>${t(h.title)}</h2><p>${t(h.sub)}</p>${extra}
-    <div class="hero-tips">${h.tips.map(x => `<button class="hero-tip" data-tip="${esc(t(x))}">${esc(t(x))}</button>`).join("")}</div></div>`;
+  return `<div class="hero"><div class="hero-icon">${ico(h.icon)}</div><h2>${t(h.title)}</h2><p>${t(h.sub)}</p>${extra}</div>`;
 }
 $("#messages").addEventListener("click", e => {
-  const tip = e.target.closest("[data-tip]");
-  if (tip) { $("#input").value = tip.dataset.tip; autoGrow(); $("#input").focus(); return; }
   if (e.target.closest("[data-open-agents]")) openModal("agentsModal");
+  const go = e.target.closest("[data-setup]");
+  if (go) { openModal("modelsModal"); switchTab(go.dataset.setup); }
 });
 
 function renderMessages() {
@@ -648,18 +689,25 @@ function renderMessages() {
   if (!S.chat || !S.chat.messages.length) {
     const st = S.status;
     const noEngine = st && !Object.keys(st.backends).length; const noModel = st && !st.models.length;
+    const tips = noEngine || noModel ? [] : (MODE_HERO[S.mode] || MODE_HERO.chat).tips;
+    $("#main").classList.add("is-empty");
+    $("#heroTips").hidden = !tips.length;
+    $("#heroTips").innerHTML = tips.map(x => `<button class="hero-tip" data-tip="${esc(t(x))}">${esc(t(x))}</button>`).join("");
     box.innerHTML = `<div class="empty">${noEngine || noModel ? `<h2>Arasaka Mikoshi</h2><div>Seus modelos, sua máquina. Sem conta, sem limites, sem nada saindo do seu PC.</div>` : ""}
-      ${noEngine || noModel ? `<ol class="steps">
-        <li>${noEngine ? "" : "✅ "}Instale o runtime em <b>Modelos → Runtime</b></li>
-        <li>${noModel ? "" : "✅ "}Baixe um modelo em <b>Modelos → Baixar modelos</b></li>
-        <li>Selecione o modelo no topo e clique em <b>Carregar</b></li></ol>` : modeHeroHTML()}</div>`;
+      ${noEngine || noModel ? `<ol class="setup">
+        <li class="${noEngine ? "" : "done"}"><span class="n">${noEngine ? 1 : ico("check")}</span><div><b>Instalar o runtime</b><small>É o programa que roda os modelos na sua placa.</small></div>${noEngine ? '<button class="btn small primary" data-setup="tabEngine">Instalar</button>' : ""}</li>
+        <li class="${noModel ? "" : "done"}"><span class="n">${noModel ? 2 : ico("check")}</span><div><b>Baixar um modelo</b><small>O app mostra quais cabem na sua placa.</small></div>${noModel ? `<button class="btn small ${noEngine ? "" : "primary"}" data-setup="tabHF">Escolher</button>` : ""}</li>
+        <li><span class="n">3</span><div><b>Escolher o modelo no topo</b><small>Ele carrega na memória e a conversa começa.</small></div></li></ol>` : modeHeroHTML()}</div>`;
+    if (typeof renderShell === "function") renderShell();
     return;
   }
+  $("#main").classList.remove("is-empty"); $("#heroTips").hidden = true;
   const n = S.chat.messages.length;
   const sum = S.chat.summary;
   box.innerHTML = S.chat.messages.map((m, i) => (sum && i === sum.upto ? summaryDividerHTML(sum) : "") + msgHTML(m, i, i === n - 1)).join("");
   box.scrollTop = box.scrollHeight;
   renderStatsBar();
+  if (typeof renderShell === "function") renderShell();
 }
 
 // mantém aberto/fechado o que o usuário expandiu enquanto a resposta é redesenhada
@@ -850,7 +898,10 @@ function dispatch(mode, opts = {}) {
 function startGenerating() { S.generating = true; S.abort = new AbortController(); setComposerState(); renderMessages(); }
 async function finishGenerating() {
   S.generating = false; S.abort = null; setComposerState();
+  // quem rolou para cima lendo a resposta continua onde estava quando ela termina
+  const box = $("#messages"), top = box.scrollTop, away = box.scrollHeight - top - box.clientHeight > 80;
   renderMessages();
+  if (away) box.scrollTop = top;
   await saveChat().catch(() => {});
   refreshStatus();
 }
@@ -972,7 +1023,8 @@ async function genImage(prompt, opts = {}) {
 
 function setComposerState() {
   const b = $("#sendBtn");
-  b.textContent = S.generating ? "Parar" : "Enviar";
+  b.innerHTML = ico(S.generating ? "stop" : "send");
+  b.title = t(S.generating ? "Parar (Esc)" : "Enviar (Enter)"); b.setAttribute("aria-label", t(S.generating ? "Parar" : "Enviar"));
   b.classList.toggle("stop", S.generating);
 }
 $("#sendBtn").onclick = () => S.generating ? S.abort?.abort() : send();
@@ -1008,8 +1060,9 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     stopSpeaking();
     const lb = $(".lightbox"); if (lb) return lb.remove();
+    const open = $$(".modal.open"); // com uma janela aberta, Esc só fecha a janela (não interrompe a resposta)
+    if (open.length) return open.at(-1).classList.remove("open");
     if (S.generating) S.abort?.abort();
-    $$(".modal.open").forEach(m => m.classList.remove("open"));
   }
 });
 

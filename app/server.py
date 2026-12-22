@@ -1766,7 +1766,8 @@ def list_chats():
             hit = _chats_cache.get(e.name)
             if not hit or hit[0] != sig:
                 c = json.loads(Path(e.path).read_text("utf-8"))
-                hit = (sig, {"id": c["id"], "title": c.get("title", ""), "updated": c.get("updated", 0)})
+                hit = (sig, {"id": c["id"], "title": c.get("title", ""), "updated": c.get("updated", 0),
+                             "group_id": c.get("group_id", "")})
                 _chats_cache[e.name] = hit
             seen.add(e.name)
             out.append(dict(hit[1]))

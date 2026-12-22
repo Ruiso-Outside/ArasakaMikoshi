@@ -2,7 +2,8 @@
 // Área de trabalho: trilho de navegação, painel do sistema, paleta de comandos (Ctrl+K), atalhos de teclado
 // e o registro de travamentos da janela. Carregado depois do app.js.
 
-const MODE_NAMES = { chat: "💬 Chat", codex: "🛠️ Codex", image: "🎨 Imagem", agents: "👥 Agentes" };
+const MODE_NAMES = { chat: "Chat", codex: "Codex", image: "Imagem", agents: "Agentes" };
+const MODE_ICONS = { chat: "chat", codex: "code", image: "image", agents: "agents" };
 // cada modo tem a sua cor (Chat violeta, Codex verde-água, Imagem rosa, Agentes âmbar): dá para saber de relance onde se está
 function applyModeTheme() { document.body.dataset.mode = S.mode; }
 
@@ -31,7 +32,7 @@ function renderGpuChip() {
   const pct = g.total ? g.used / g.total * 100 : 0;
   chip.hidden = !g.total;
   chip.className = "gpu-chip" + (pct >= 97 ? " full" : pct >= 88 ? " high" : "");
-  chip.innerHTML = `🎮 <b>${gb(g.used)}</b>/${gb(g.total)} GB${g.util != null ? ` <span class="muted">· ${g.util}%</span>` : ""}`;
+  chip.innerHTML = `${ico("chip")}<b>${gb(g.used)}</b>/${gb(g.total)} GB${g.util != null ? ` <span class="muted">· ${g.util}%</span>` : ""}`;
   const warn = $("#vramWarn");
   warn.hidden = !g.full;
   if (g.full) warn.innerHTML = `⚠ ${t("A memória da placa de vídeo está cheia. O Windows pode passar a usar a RAM no lugar e o PC pode travar. Reduza o contexto, descarregue os modelos extras ou use um modelo menor.")}
@@ -101,24 +102,26 @@ function paletteItems() {
   const st = S.status || { models: [], chats: [] };
   const act = (icon, label, run, hint = "") => ({ icon, label: t(label), hint, run });
   const items = [
-    act("➕", "Nova conversa", () => newChat(), "Ctrl+N"),
-    ...Object.entries(MODE_NAMES).map(([k, v], i) => act(v.split(" ")[0], t("Modo") + " " + v.split(" ").slice(1).join(" "), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
-    act("🌐", S.web ? "Desligar a pesquisa na web" : "Ligar a pesquisa na web", () => setWeb(!S.web)),
-    act("🧠", "Abrir Modelos", () => openModal("modelsModal")),
-    act("⬇️", "Baixar modelos", () => { openModal("modelsModal"); switchTab("tabHF"); }),
-    act("📚", "Abrir RAG", () => openModal("kbModal")),
-    act("🤖", "Criar e editar agentes", () => openModal("agentsModal")),
-    act("⚙️", "Abrir Configurações", () => openModal("settingsModal")),
-    act("💾", "Backup das conversas", () => openModal("backupModal")),
-    act("▤", "Painel do sistema", () => setInspector(!$("#app").classList.contains("insp-open")), "Ctrl+I"),
-    act("☰", "Mostrar/ocultar conversas", () => $("#app").classList.toggle("side-hidden"), "Ctrl+B"),
-    act("⏏", "Descarregar todos os modelos", () => post("/api/unload", { all: true }).then(refreshStatus)),
-    act("🩺", "Abrir relatório de diagnóstico", () => desktop?.openDiag?.()),
-    act("⤓", "Exportar conversa (.md)", () => $("#exportBtn").click()),
+    act(ico("compose"), "Nova conversa", () => newChat(), "Ctrl+N"),
+    ...Object.entries(MODE_NAMES).map(([k, v], i) => act(ico(MODE_ICONS[k]), t("Modo") + " " + t(v), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
+    act(ico("globe"), S.web ? "Desligar a pesquisa na web" : "Ligar a pesquisa na web", () => setWeb(!S.web)),
+    act(ico("chip"), "Abrir Modelos", () => openModal("modelsModal")),
+    act(ico("download"), "Baixar modelos", () => { openModal("modelsModal"); switchTab("tabHF"); }),
+    act(ico("book"), "Abrir RAG", () => openModal("kbModal")),
+    act(ico("agents"), "Criar e editar agentes", () => openModal("agentsModal")),
+    act(ico("settings"), "Abrir Configurações", () => openModal("settingsModal"), "Ctrl+,"),
+    act(ico("save"), "Backup das conversas", () => openModal("backupModal")),
+    act(ico("panel"), "Painel do sistema", () => setInspector(!$("#app").classList.contains("insp-open")), "Ctrl+I"),
+    act(ico("sidebar"), "Mostrar/ocultar conversas", () => $("#app").classList.toggle("side-hidden"), "Ctrl+B"),
+    act(ico("stop"), "Descarregar todos os modelos", () => post("/api/unload", { all: true }).then(refreshStatus)),
+    act(ico("file"), "Abrir relatório de diagnóstico", () => desktop?.openDiag?.()),
+    act(ico("download"), "Exportar conversa (.md)", () => $("#exportBtn").click()),
+    act(ico("steps"), ls("steps", "fold") === "all" ? "Agrupar as etapas do Codex" : "Mostrar todas as etapas do Codex", () => { lsSet("steps", ls("steps", "fold") === "all" ? "fold" : "all"); if (!S.generating) renderMessages(); }),
+    act(ico("keyboard"), "Atalhos de teclado", () => openModal("keysModal"), "Ctrl+/"),
   ];
-  for (const m of st.models) items.push({ icon: "▶", label: t("Carregar {name}", { name: m.name }), hint: fmtSize(m.size), group: t("Modelos"),
+  for (const m of st.models) items.push({ icon: ico("chip"), label: t("Carregar {name}", { name: m.name }), hint: fmtSize(m.size), group: t("Modelos"),
     run: () => post("/api/load", { model: m.path }).then(() => { $("#modelSelect").value = m.path; toast(t("Carregando modelo...")); refreshStatus(); }) });
-  for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: "💬", label: c.title || t("Sem título"), group: t("Conversas"),
+  for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: ico("chat"), label: c.title || t("Sem título"), group: t("Conversas"),
     run: async () => { if (S.generating) return toast(t("Aguarde terminar ou clique em Parar.")); S.chat = await api("/api/chats/" + c.id); renderMessages(); renderChatList(); } });
   return items;
 }

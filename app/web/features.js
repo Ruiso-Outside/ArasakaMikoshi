@@ -96,7 +96,7 @@ async function loadKbs() {
 }
 function renderKbSelect() {
   const sel = $("#kbSelect"); const cur = ls("kb", "");
-  const html = `<option value="">📚 ${t("Sem base")}</option>` + KB.list.map(k => `<option value="${k.id}">📚 ${esc(k.name)}</option>`).join("");
+  const html = `<option value="">${t("Sem base")}</option>` + KB.list.map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join("");
   if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
   sel.value = KB.list.some(k => k.id === cur) ? cur : "";
   sel.hidden = !KB.list.length || !["chat", "agents", "codex"].includes(S.mode);

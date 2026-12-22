@@ -85,7 +85,7 @@ O Arasaka Mikoshi também roda **dentro do [Arasaka Central](https://github.com/
    | 🧩 / 📏 / ★ | Parâmetros, contexto máximo e qualidade do arquivo (quantização) |
 
    Use os filtros (👁 Visão, 🛠️ Codex, 🖥️ Cabe na minha GPU...) para achar mais rápido.
-4. Escolha o modelo no topo, clique em **Carregar** e converse.
+4. Clique no nome do modelo no topo, escolha um da lista (ele já começa a carregar) e converse.
 
 Para encerrar de vez, clique com o botão direito no ícone perto do relógio e escolha **Sair**. O modelo é descarregado junto.
 
@@ -262,9 +262,12 @@ Em **Modelos → Meus modelos → ⚙️**, cada modelo pode ter contexto, camad
 ## Área de trabalho e atalhos ⌨️
 
 - **Trilho à esquerda:** modos (Chat, Codex, Imagem, Agentes), Bases, Modelos, Backup e Configurações. Cada modo tem a sua cor (Chat violeta, Codex verde-água, Imagem rosa, Agentes âmbar) e a sua tela inicial com sugestões.
-- **Painel do sistema (▤ ou `Ctrl+I`):** VRAM e RAM reais ao vivo, modelos carregados (com ⏏ para descarregar), uso de contexto da conversa, ferramentas MCP e diagnóstico.
+- **Painel do sistema (`Ctrl+I`):** VRAM e RAM reais ao vivo, modelos carregados (com ⏏ para descarregar), uso de contexto da conversa, ferramentas MCP e diagnóstico.
 - **Paleta de comandos (`Ctrl+K`):** busca qualquer ação, modelo para carregar ou conversa.
-- **Atalhos:** `Ctrl+1` a `Ctrl+4` trocam o modo, `Ctrl+N` nova conversa, `Ctrl+B` mostra/oculta as conversas.
+- **Atalhos:** `Ctrl+1` a `Ctrl+4` trocam o modo, `Ctrl+N` nova conversa, `Ctrl+B` mostra/oculta as conversas, `Ctrl+M` abre a lista de modelos. A lista completa abre com `Ctrl+/`.
+- **Comandos com `/`:** digite `/` na caixa de mensagem (ex.: `/codex`, `/modelo`, `/refazer`). Com a caixa vazia, `↑` traz de volta o último pedido.
+- **Conversas:** o botão `⋯` fixa no alto, renomeia, move para um grupo ou exclui.
+- **Etapas do Codex:** depois de prontas, ficam agrupadas numa linha que abre ao clicar. Para ver sempre todas, use a paleta de comandos.
 
 ## Travamentos e diagnóstico 🩺
 - **Encaixe na placa:** com *Camadas na GPU* em 999, o llama.cpp escolhe sozinho o que vai para a placa e o que fica na RAM. *Contexto* 0 usa o maior em que cada modelo cabe inteiro (conta pela arquitetura: 64 mil tokens ocupam ~7,8 GB no Llama 3.1 8B e menos de 2 GB no Gemma 4 12B). Se não couber na VRAM livre (um jogo aberto, por exemplo), a tela avisa.

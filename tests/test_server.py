@@ -274,6 +274,11 @@ class ServerTest(unittest.TestCase):
         ev = self.sse("/api/chat", {"group_id": g["id"], "group_context": g2["context"],
                                     "messages": [{"role": "user", "content": "oi"}]})
         self.assertIn("[Qwen3-8B-Q4_K_M]", self.text_of(ev))
+        # a lista de conversas diz de que grupo cada uma e (a barra lateral mostra a conversa dentro do grupo)
+        self.call("/api/chats/doGrupo1", {"id": "doGrupo1", "title": "x", "messages": [], "group_id": g["id"]}, "PUT")
+        chats = {c["id"]: c for c in self.call("/api/status")["chats"]}
+        self.assertEqual(chats["doGrupo1"]["group_id"], g["id"])
+        self.call("/api/chats/doGrupo1", {}, "DELETE")
         # excluir o grupo nao apaga nada das conversas
         self.call("/api/cgroups/" + g["id"], {}, "DELETE")
         self.assertNotIn(g["id"], [x["id"] for x in self.call("/api/cgroups")])

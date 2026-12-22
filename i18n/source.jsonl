@@ -844,6 +844,70 @@
 {"pt":"Faça um POST HTTP (módulo HTTP do C++ ou um plugin de requisições no Blueprint) para:","en":"Send an HTTP POST (C++ HTTP module or a requests plugin in Blueprint) to:","es":"Haz un POST HTTP (módulo HTTP de C++ o un plugin de peticiones en Blueprint) a:","th":"ส่ง HTTP POST (โมดูล HTTP ของ C++ หรือปลั๊กอินคำขอใน Blueprint) ไปที่:","zh":"发送 HTTP POST（C++ 的 HTTP 模块或 Blueprint 中的请求插件）到：","ja":"HTTP POST（C++ の HTTP モジュールか Blueprint のリクエスト プラグイン）を次に送ります:","ko":"HTTP POST(C++ HTTP 모듈이나 Blueprint 요청 플러그인)를 다음으로 보내세요:","id":"Kirim HTTP POST (modul HTTP C++ atau plugin request di Blueprint) ke:","vi":"Gửi HTTP POST (mô-đun HTTP của C++ hoặc plugin yêu cầu trong Blueprint) tới:","fr":"Envoyez un POST HTTP (module HTTP C++ ou plugin de requêtes Blueprint) à :","de":"Sende einen HTTP-POST (C++-HTTP-Modul oder Request-Plugin in Blueprint) an:","ru":"Отправьте HTTP POST (модуль HTTP в C++ или плагин запросов в Blueprint) на:"}
 {"pt":"Dica: o Codex do Arasaka Mikoshi também trabalha direto nos arquivos C++ do projeto da Unreal (a pasta Source). Libere a pasta do projeto no modo Codex.","en":"Tip: Arasaka Mikoshi's Codex can also work directly on the Unreal project's C++ files (the Source folder). Allow the project folder in Codex mode.","es":"Consejo: el Codex de Arasaka Mikoshi también trabaja directamente en los archivos C++ del proyecto de Unreal (la carpeta Source). Autoriza la carpeta del proyecto en el modo Codex.","th":"เคล็ดลับ: Codex ของ Arasaka Mikoshi ทำงานกับไฟล์ C++ ของโปรเจกต์ Unreal ได้โดยตรง (โฟลเดอร์ Source) อนุญาตโฟลเดอร์โปรเจกต์ในโหมด Codex","zh":"提示：Arasaka Mikoshi 的 Codex 也能直接处理 Unreal 项目的 C++ 文件（Source 文件夹）。请在 Codex 模式中授权项目文件夹。","ja":"ヒント：Arasaka Mikoshi の Codex は Unreal プロジェクトの C++ ファイル（Source フォルダー）も直接扱えます。Codex モードでプロジェクト フォルダーを許可してください。","ko":"팁: Piphin LLM의 Codex는 Unreal 프로젝트의 C++ 파일(Source 폴더)에서도 바로 작업합니다. Codex 모드에서 프로젝트 폴더를 허용하세요.","id":"Tips: Codex Arasaka Mikoshi juga bisa langsung bekerja di file C++ proyek Unreal (folder Source). Izinkan folder proyek di mode Codex.","vi":"Mẹo: Codex của Arasaka Mikoshi cũng làm việc trực tiếp với tệp C++ của dự án Unreal (thư mục Source). Cho phép thư mục dự án trong chế độ Codex.","fr":"Astuce : le Codex de Arasaka Mikoshi travaille aussi directement sur les fichiers C++ du projet Unreal (dossier Source). Autorisez le dossier du projet en mode Codex.","de":"Tipp: Der Codex von Arasaka Mikoshi arbeitet auch direkt an den C++-Dateien des Unreal-Projekts (Ordner Source). Gib den Projektordner im Codex-Modus frei.","ru":"Совет: Codex в Arasaka Mikoshi работает и напрямую с C++-файлами проекта Unreal (папка Source). Разрешите папку проекта в режиме Codex."}
 {"pt":"Gerar uma chave nova? Os programas que usam a chave atual vão precisar da nova.","en":"Generate a new key? Programs using the current key will need the new one.","es":"¿Generar una clave nueva? Los programas que usan la clave actual necesitarán la nueva.","th":"สร้างคีย์ใหม่ไหม? โปรแกรมที่ใช้คีย์ปัจจุบันจะต้องใช้คีย์ใหม่","zh":"生成新密钥？使用当前密钥的程序将需要新密钥。","ja":"新しいキーを作りますか？今のキーを使っているプログラムには新しいキーが必要になります。","ko":"새 키를 만들까요? 현재 키를 쓰는 프로그램은 새 키가 필요합니다.","id":"Buat kunci baru? Program yang memakai kunci saat ini akan butuh yang baru.","vi":"Tạo khóa mới? Các chương trình dùng khóa hiện tại sẽ cần khóa mới.","fr":"Générer une nouvelle clé ? Les programmes qui utilisent la clé actuelle auront besoin de la nouvelle.","de":"Neuen Schlüssel erzeugen? Programme mit dem aktuellen Schlüssel brauchen dann den neuen.","ru":"Создать новый ключ? Программам с текущим ключом понадобится новый."}
+{"pt":"Escolher e carregar o modelo (Ctrl+M)","en":"Choose and load the model (Ctrl+M)","es":"Elegir y cargar el modelo (Ctrl+M)"}
+{"pt":"Escolher e carregar o modelo","en":"Choose and load the model","es":"Elegir y cargar el modelo"}
+{"pt":"Escolher modelo","en":"Choose a model","es":"Elegir modelo"}
+{"pt":"Erro ao carregar o modelo","en":"Error loading the model","es":"Error al cargar el modelo"}
+{"pt":"Escolha um modelo no topo para começar.","en":"Choose a model at the top to start.","es":"Elige un modelo arriba para empezar."}
+{"pt":"falhou","en":"failed","es":"falló"}
+{"pt":"Gerenciar modelos","en":"Manage models","es":"Gestionar modelos"}
+{"pt":"Mostrar/ocultar conversas (Ctrl+B)","en":"Show/hide chats (Ctrl+B)","es":"Mostrar/ocultar conversaciones (Ctrl+B)"}
+{"pt":"Renomear a conversa","en":"Rename the chat","es":"Renombrar la conversación"}
+{"pt":"Opções da conversa","en":"Chat options","es":"Opciones de la conversación"}
+{"pt":"Fixadas","en":"Pinned","es":"Fijadas"}
+{"pt":"Fixar no alto","en":"Pin to the top","es":"Fijar arriba"}
+{"pt":"Desafixar","en":"Unpin","es":"Desfijar"}
+{"pt":"Mover para o grupo","en":"Move to group","es":"Mover al grupo"}
+{"pt":"Tirar do grupo","en":"Remove from group","es":"Quitar del grupo"}
+{"pt":"As suas conversas aparecem aqui.","en":"Your chats appear here.","es":"Tus conversaciones aparecen aquí."}
+{"pt":"Ir para o fim da conversa","en":"Go to the end of the chat","es":"Ir al final de la conversación"}
+{"pt":"Enviar (Enter)","en":"Send (Enter)","es":"Enviar (Enter)"}
+{"pt":"Parar (Esc)","en":"Stop (Esc)","es":"Detener (Esc)"}
+{"pt":"Como posso ajudar?","en":"How can I help?","es":"¿Cómo puedo ayudar?"}
+{"pt":"O que vamos construir?","en":"What shall we build?","es":"¿Qué vamos a construir?"}
+{"pt":"O que vamos desenhar?","en":"What shall we draw?","es":"¿Qué vamos a dibujar?"}
+{"pt":"Qual tarefa a equipe vai resolver?","en":"Which task will the team solve?","es":"¿Qué tarea va a resolver el equipo?"}
+{"pt":"Converse com o modelo. Anexe arquivos, imagens, áudios e vídeos com + ou arrastando.","en":"Chat with the model. Attach files, images, audio and video with + or by dragging.","es":"Conversa con el modelo. Adjunta archivos, imágenes, audios y vídeos con + o arrastrando."}
+{"pt":"O agente cria e edita arquivos na pasta escolhida abaixo, roda comandos e testa. Com uma base 📚, ele consulta os seus documentos.","en":"The agent creates and edits files in the folder chosen below, runs commands and tests. With a 📚 base, it consults your documents.","es":"El agente crea y edita archivos en la carpeta elegida abajo, ejecuta comandos y prueba. Con una base 📚, consulta tus documentos."}
+{"pt":"Instalar o runtime","en":"Install the runtime","es":"Instalar el runtime"}
+{"pt":"É o programa que roda os modelos na sua placa.","en":"It is the program that runs the models on your GPU.","es":"Es el programa que ejecuta los modelos en tu GPU."}
+{"pt":"Baixar um modelo","en":"Download a model","es":"Descargar un modelo"}
+{"pt":"O app mostra quais cabem na sua placa.","en":"The app shows which ones fit your GPU.","es":"La app muestra cuáles caben en tu GPU."}
+{"pt":"Escolher o modelo no topo","en":"Choose the model at the top","es":"Elegir el modelo arriba"}
+{"pt":"Ele carrega na memória e a conversa começa.","en":"It loads into memory and the chat begins.","es":"Se carga en memoria y empieza la conversación."}
+{"pt":"Escolher","en":"Choose","es":"Elegir"}
+{"pt":"{n} etapas","en":"{n} steps","es":"{n} pasos"}
+{"pt":"{n} falhou","en":"{n} failed","es":"{n} falló"}
+{"pt":"{n} falharam","en":"{n} failed","es":"{n} fallaron"}
+{"pt":"leitura","en":"read","es":"lectura"}
+{"pt":"leituras","en":"reads","es":"lecturas"}
+{"pt":"busca","en":"search","es":"búsqueda"}
+{"pt":"buscas","en":"searches","es":"búsquedas"}
+{"pt":"edição","en":"edit","es":"edición"}
+{"pt":"edições","en":"edits","es":"ediciones"}
+{"pt":"exclusão","en":"deletion","es":"eliminación"}
+{"pt":"exclusões","en":"deletions","es":"eliminaciones"}
+{"pt":"comando","en":"command","es":"comando"}
+{"pt":"comandos","en":"commands","es":"comandos"}
+{"pt":"imagens","en":"images","es":"imágenes"}
+{"pt":"ferramenta","en":"tool","es":"herramienta"}
+{"pt":"ferramentas","en":"tools","es":"herramientas"}
+{"pt":"Agrupar as etapas do Codex","en":"Group Codex steps","es":"Agrupar los pasos de Codex"}
+{"pt":"Mostrar todas as etapas do Codex","en":"Show all Codex steps","es":"Mostrar todos los pasos de Codex"}
+{"pt":"Atalhos de teclado","en":"Keyboard shortcuts","es":"Atajos de teclado"}
+{"pt":"Mudar para o modo Chat","en":"Switch to Chat mode","es":"Cambiar al modo Chat"}
+{"pt":"Mudar para o modo Codex","en":"Switch to Codex mode","es":"Cambiar al modo Codex"}
+{"pt":"Mudar para o modo Imagem","en":"Switch to Image mode","es":"Cambiar al modo Imagen"}
+{"pt":"Mudar para o modo Agentes","en":"Switch to Agents mode","es":"Cambiar al modo Agentes"}
+{"pt":"Ligar ou desligar a pesquisa na web","en":"Turn web search on or off","es":"Activar o desactivar la búsqueda web"}
+{"pt":"Gerar de novo a última resposta","en":"Regenerate the last answer","es":"Volver a generar la última respuesta"}
+{"pt":"Abrir as bases de documentos (RAG)","en":"Open the document bases (RAG)","es":"Abrir las bases de documentos (RAG)"}
+{"pt":"Navegação","en":"Navigation","es":"Navegación"}
+{"pt":"Quebrar linha","en":"New line","es":"Salto de línea"}
+{"pt":"Parar a resposta ou fechar a janela aberta","en":"Stop the answer or close the open window","es":"Detener la respuesta o cerrar la ventana abierta"}
+{"pt":"Trazer de volta o último pedido (com o campo vazio)","en":"Bring back the last request (with the field empty)","es":"Recuperar la última petición (con el campo vacío)"}
+{"pt":"Lista de comandos","en":"Command list","es":"Lista de comandos"}
+{"pt":"Chat, Codex, Imagem e Agentes","en":"Chat, Codex, Image and Agents","es":"Chat, Codex, Imagen y Agentes"}
 {"pt":", só para programas do próprio PC (páginas da web são bloqueadas). Os modelos carregam sob demanda.","en":", only for programs on this PC (web pages are blocked). Models load on demand.","es":", solo para programas del propio PC (las páginas web se bloquean). Los modelos se cargan bajo demanda.","th":" เฉพาะโปรแกรมในเครื่องนี้ (หน้าเว็บถูกบล็อก) โมเดลจะโหลดเมื่อจำเป็น","zh":"，仅供本机程序使用（网页会被阻止）。模型按需加载。","ja":"。この PC のプログラム専用です（Web ページはブロックされます）。モデルは必要なときに読み込まれます。","ko":", 이 PC의 프로그램 전용입니다(웹 페이지는 차단). 모델은 필요할 때 불러옵니다.","id":", hanya untuk program di PC ini (halaman web diblokir). Model dimuat saat diperlukan.","vi":", chỉ cho chương trình trên máy này (trang web bị chặn). Mô hình được tải khi cần.","fr":", uniquement pour les programmes de ce PC (les pages web sont bloquées). Les modèles se chargent à la demande.","de":", nur für Programme auf diesem PC (Webseiten sind gesperrt). Modelle werden bei Bedarf geladen.","ru":", только для программ на этом ПК (веб-страницы блокируются). Модели загружаются по требованию."}
 {"pt":"... (arquivo cortado)","en":"... (file truncated)","es":"... (archivo recortado)","th":"... (ไฟล์ถูกตัด)","zh":"……（文件已截断）","ja":"...（ファイルは途中まで）","ko":"... (파일 잘림)","id":"... (file dipotong)","vi":"... (tệp bị cắt)","fr":"... (fichier tronqué)","de":"... (Datei gekürzt)","ru":"... (файл обрезан)"}
 {"pt":"(carregando)","en":"(loading)","es":"(cargando)","th":"(กำลังโหลด)","zh":"（加载中）","ja":"（読み込み中）","ko":"(불러오는 중)","id":"(memuat)","vi":"(đang tải)","fr":"(chargement)","de":"(wird geladen)","ru":"(загрузка)"}

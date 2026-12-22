@@ -6,7 +6,7 @@ App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin
 ## Arquitetura (3 camadas)
 1. `desktop/` — Shell Electron (`main.js`): inicia o servidor Python escondido, bandeja, janela principal, "pergunta rápida" (Ctrl+Shift+Espaço), atalhos globais, print/clipboard, atualizações por patch (`app-patch-X.zip` troca só `resources\app` e `resources\server`, sem instalador, por causa do SmartScreen). `desktop/module/backend.js` é o mesmo papel dentro da Central. `desktop/scripts/release.js` publica o Release a partir do PC.
 2. `app/` — Servidor Python **sem nenhuma dependência externa** (só stdlib, Python 3.10+), em `127.0.0.1:8765`. O motor llama-server roda na porta 8766 com chave nova a cada execução. A API local para outros programas (compatível com Ollama e OpenAI) fica na porta 11434 (`gateway.py`).
-3. `app/web/` — Interface em **vanilla JS, sem framework**: `index.html` (janela principal), `quick.html` (pergunta rápida), `app.js` (tela principal), `common.js` (helpers: `$`, `api()`, `esc`, markdown), `attach.js`, `agents.js`, `features.js`, `mcp.js`, `workspace.js`, `sprites.js`, `studio.js`, `i18n.js` (12 idiomas, função `t()`; em PT-BR devolve a chave original).
+3. `app/web/` — Interface em **vanilla JS, sem framework**: `index.html` (janela principal), `quick.html` (pergunta rápida), `app.js` (tela principal), `common.js` (helpers: `$`, `api()`, `esc`, markdown), `attach.js`, `agents.js`, `features.js`, `mcp.js`, `workspace.js`, `sprites.js`, `studio.js`, `icons.js` (ícones SVG, `ico("nome")`), `ui.js` (seletor de modelo, menu da conversa, comandos com `/`), `i18n.js` (12 idiomas, função `t()`; em PT-BR devolve a chave original).
 
 ## Servidor (app/server.py, ~2.200 linhas)
 - `Handler` herda de mixins: `ApiRoutes` (routes.py), `MediaRoutes` (media_routes.py), `ChatRoutes` (chat_routes.py). Rotas exatas ficam nas tabelas `GET_ROUTES`/`POST_ROUTES` no fim de routes.py; prefixos (`/api/chats/`, `/api/train/`) são tratados em `do_GET`/`do_POST`/`do_PUT`/`do_DELETE`.
@@ -28,7 +28,7 @@ App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin
 ## Convenções de código
 - Python: comentários e nomes sem acento (ex.: "voce", "nao"); strings de UI e mensagens de erro ao usuário COM acento e em PT-BR. Sem dependências externas — se precisar de algo, escreva à mão (ex.: pixel.py lê PNG sem PIL).
 - JS: vanilla, sem build; `const $ = sel => document.querySelector(sel)`; estado global em `S` (app.js); `ls()`/`lsSet()` para localStorage.
-- CSS: `style.css` com variáveis (`--bg`, `--panel`, `--accent: #7c5cff`...); tema Arasaka em `piphin-theme.css`.
+- CSS: `style.css` (base) + `ui.css` (visual atual da janela principal, por cima) com variáveis (`--bg`, `--panel`, `--accent: #7c5cff`...); tema Arasaka em `piphin-theme.css`.
 - Textos da interface passam por `t()`/`trText()` (i18n.js) — novas frases em PT-BR funcionam sem tradução e caem em inglês.
 
 ## Testes (rodar antes de publicar)
