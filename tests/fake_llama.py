@@ -12,6 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 args = sys.argv[1:]
+if "--help" in args:  # o servidor confere aqui o que o motor instalado aceita
+    print("-cram, --cache-ram N   -ctxcp, --ctx-checkpoints N   --moe-cache-fit   --prio N   --poll <0...100>")
+    sys.exit(0)
 port = int(args[args.index("--port") + 1])
 model = Path(args[args.index("-m") + 1]).stem
 CTX = int(args[args.index("-c") + 1]) if "-c" in args else 4096
@@ -26,6 +29,8 @@ if _vram and CTX > _vram and "--device" not in args:
     sys.exit(1)
 if "-ctk" in args and "gemma" in model:
     sys.exit("erro: cache em 8 bits recusado por este modelo")
+if "--moe-cache-fit" in args and "recusa" in model:
+    sys.exit("erro: cache de especialistas recusado por este modelo")
 if "-md" in args and "quebrado" in args[args.index("-md") + 1]:
     sys.exit("erro: acelerador MTP incompativel")  # simula o llama.cpp recusando o arquivo
 
@@ -111,7 +116,8 @@ class H(BaseHTTPRequestHandler):
         if self.path in ("/infill", "/completion"):  # rotas nativas: completar codigo (com prefixo e sufixo)
             text = f"<{self.path[1:]} prefixo={req.get('input_prefix', req.get('prompt', ''))!r} sufixo={req.get('input_suffix', '')!r}>"
             if not req.get("stream"):
-                return self.send({"content": text, "stop": True, "timings": {"predicted_n": 3, "prompt_n": 5}})
+                return self.send({"content": text, "stop": True, "timings": {"predicted_n": 3, "prompt_n": 5,
+                                                                                    "predicted_per_second": 60 if "--moe-cache-fit" in args else 30}})
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -148,7 +154,7 @@ class H(BaseHTTPRequestHandler):
                         "timings": t})
         else:
             tools_out = " | ".join(m["content"] for m in msgs if m["role"] == "tool")
-            info = f"[{model}] mtp={'sim' if '-md' in args else 'nao'} spec={args[args.index('--spec-type') + 1] if '--spec-type' in args else '-'} ngl={args[args.index('-ngl') + 1] if '-ngl' in args else '-'} kv={args[args.index('-ctk') + 1] if '-ctk' in args else '-'} ub={args[args.index('-ub') + 1] if '-ub' in args else '-'} temp={req.get('temperature')} tools={len(req.get('tools') or [])} resultados=<{tools_out}>"
+            info = f"[{model}] mtp={'sim' if '-md' in args else 'nao'} spec={args[args.index('--spec-type') + 1] if '--spec-type' in args else '-'} ngl={args[args.index('-ngl') + 1] if '-ngl' in args else '-'} kv={args[args.index('-ctk') + 1] if '-ctk' in args else '-'} ub={args[args.index('-ub') + 1] if '-ub' in args else '-'} moe={'sim' if '--moe-cache-fit' in args else 'nao'} cram={args[args.index('--cache-ram') + 1] if '--cache-ram' in args else '-'} prio={args[args.index('--prio') + 1] if '--prio' in args else '-'} temp={req.get('temperature')} tools={len(req.get('tools') or [])} resultados=<{tools_out}>"
             for w in info.split(" "):
                 self.chunk({"choices": [{"delta": {"content": w + " "}}], "timings": t})
         self.wfile.write(b"data: [DONE]\n\n")

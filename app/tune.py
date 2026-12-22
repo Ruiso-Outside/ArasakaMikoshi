@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 N_PROMPT, N_GEN, REPS = 1536, 64, 2
@@ -71,6 +72,30 @@ def choose(rows):
     if best["kv"] != "f16":
         values["kv_cache"] = best["kv"]
     return best, values
+
+
+MOE_PROMPT = "Explique em detalhes como funciona um motor a combustao, etapa por etapa, com exemplos.\n\n"
+MOE_TOKENS = 192
+
+
+def measure_server(eng, headers, stopped, timeout=TIMEOUT):
+    """Tokens por segundo escrevendo, num llama-server que esta subindo. 0 = nao carregou ou nao respondeu.
+    A primeira resposta so enche o cache e nao conta."""
+    end = time.monotonic() + timeout
+    while eng.state == "loading" and time.monotonic() < end and not stopped():
+        time.sleep(0.2)
+    speed = 0.0
+    for n in range(2):
+        if eng.state != "ready" or stopped():
+            return 0.0
+        body = {"prompt": MOE_PROMPT, "n_predict": MOE_TOKENS, "ignore_eos": True, "temperature": 0, "cache_prompt": False}
+        req = urllib.request.Request(f"http://127.0.0.1:{eng.port}/completion", data=json.dumps(body).encode("utf-8"), headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=max(10, end - time.monotonic())) as r:
+                speed = float((json.loads(r.read().decode("utf-8")).get("timings") or {}).get("predicted_per_second") or 0)
+        except (OSError, ValueError):
+            return 0.0
+    return round(speed, 1)
 
 
 def run_one(cmd, should_stop, on_start=None):

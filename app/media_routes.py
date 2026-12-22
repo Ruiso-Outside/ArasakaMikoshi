@@ -133,7 +133,7 @@ class MediaRoutes:
                 b.get("height") or s.get("image_height"), b.get("steps") or s.get("image_steps"), 0, seed,
                 s.get("image_offload", True), threads=S.cpu_threads(s),
                 on_progress=lambda pr: emit({"image": {"stage": "progress", **pr}}),
-                cancel=lambda: not alive["ok"])
+                cancel=lambda: not alive["ok"], cache=s.get("image_cache", False))
             emit({"image": {"stage": "done", "id": fid, "path": str(out), "prompt": prompt, "final_prompt": final,
                             "seed": seed, "preset": preset, "seconds": round(time.time() - t0, 1)}})
         except RuntimeError as e:
@@ -148,7 +148,7 @@ class MediaRoutes:
     def image_for_agent(self, prompt, width, height, dest):
         s = S.load_settings()
         fid, out = media.generate_image(s.get("image_preset") or "z-image-turbo", prompt, "", width or 0, height or 0,
-                                        0, 0, random.randint(0, 2 ** 31 - 1), s.get("image_offload", True))
+                                        0, 0, random.randint(0, 2 ** 31 - 1), s.get("image_offload", True), threads=S.cpu_threads(s), cache=s.get("image_cache", False))
         shutil.copy2(out, dest)
         return fid
 
@@ -184,7 +184,7 @@ class MediaRoutes:
             _, out = media.generate_image(key, prompt, negative, 0, 0, m["steps"], m["cfg"], seed,
                                           s.get("image_offload", True), threads=S.cpu_threads(s),
                                           on_progress=on_progress, cancel=(lambda: not alive["ok"]) if alive else None,
-                                          loras=m["loras"], sampler=m["sampler"])
+                                          loras=m["loras"], sampler=m["sampler"], cache=s.get("image_cache", False))
             return out
         return gen
 

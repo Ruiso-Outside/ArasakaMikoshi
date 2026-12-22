@@ -323,7 +323,7 @@ class ApiRoutes:
         what, value = b.get("what"), b.get("value", "")
         jobs = {
             "whisper": (("cuda", "cpu"), "Motor de audio Whisper", media.install_whisper),
-            "whisper_model": (tuple(media.WHISPER_MODELS), "Modelo Whisper", media.install_whisper_model),
+            "whisper_model": ((*media.WHISPER_MODELS, "vad"), "Modelo Whisper", media.install_whisper_model),
             "sd": (("vulkan", "cuda", "cpu"), "Motor de imagem", media.install_sd),
             "image_preset": (tuple(media.IMAGE_PRESETS), "Modelo de imagem", media.install_image_preset),
             "embed_model": (("qwen3-embedding",), "Modelo de embeddings", media.install_embed_model),

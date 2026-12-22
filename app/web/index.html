@@ -404,6 +404,19 @@
           </label>
           <label class="full">Argumentos extras do llama-server <input name="extra_args" class="input" placeholder="ex.: --flash-attn on --cache-type-k q8_0"></label>
         </div></div>
+          <div class="set-group"><h4>Desempenho</h4>
+          <div class="grid">
+          <div class="checks full">
+            <label class="check"><input type="checkbox" name="moe_cache"> Acelerar modelos MoE que não cabem na placa</label>
+            <small class="muted">Guarda na placa de vídeo os especialistas mais usados. Vale para CUDA com uma placa; em Parâmetros do modelo, o Otimizar mede se compensa no seu PC.</small>
+            <label class="check"><input type="checkbox" name="cpu_gentle"> Manter o PC leve enquanto a IA responde</label>
+            <small class="muted">O motor cede a CPU para os outros programas. A resposta pode ficar um pouco mais lenta.</small>
+          </div>
+          <label>Memória para conversas já lidas (MB)
+            <input name="prompt_cache_mb" type="number" step="1" min="-1" max="262144" class="input">
+            <small class="muted">Voltar a uma conversa fica mais rápido, mas ocupa RAM. -1 = automático, conforme a RAM do PC. 0 = desligado.</small>
+          </label>
+        </div></div>
           <div class="set-group"><h4>Hugging Face</h4>
           <label class="full">Token (opcional, só para modelos restritos/gated)
           <input name="hf_token" type="password" class="input" autocomplete="off" placeholder="hf_...">
@@ -460,6 +473,7 @@
           <div class="checks full">
             <label class="check"><input type="checkbox" name="image_enhance"> Melhorar a descrição da imagem com o modelo de texto (recomendado)</label>
             <label class="check"><input type="checkbox" name="image_offload"> Economizar VRAM ao gerar imagens (um pouco mais lento)</label>
+            <label class="check" title="Só age com 20 passos ou mais. Os modelos turbo, de poucos passos, não mudam."><input type="checkbox" name="image_cache"> Gerar mais rápido reaproveitando cálculos entre os passos (muda um pouco a imagem)</label>
           </div>
         </div></div>
         </section>
@@ -551,6 +565,7 @@
         <label>Contexto (tokens) <input name="ctx_size" type="number" step="any" min="0" max="1048576" class="input"></label>
         <label>Camadas na GPU (999 = automático) <input name="gpu_layers" type="number" step="1" min="0" class="input"></label>
         <label>Cache do contexto <select name="kv_cache" class="input"><option value="">Padrão</option><option value="f16">Normal</option><option value="q8_0">8 bits (quase metade da memória)</option></select></label>
+        <label>Cache de especialistas (MoE) <select name="moe_mode" class="input"><option value="">Automático</option><option value="on">Ligado</option><option value="off">Desligado</option></select></label>
         <label>Lote de leitura <input name="ubatch" type="number" step="1" min="0" max="8192" class="input" placeholder="512"></label>
         <label>Temperatura <input name="temperature" type="number" step="any" min="0" max="5" class="input"></label>
         <label>Top P <input name="top_p" type="number" step="any" min="0" max="1" class="input"></label>
