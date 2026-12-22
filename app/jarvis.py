@@ -19,9 +19,6 @@ JARVIS_DEFAULT_MODEL_KEY = "quick_model"  # sem assistente proprio, usa o modelo
 JARVIS_AUTO_REPO = "bartowski/gemma-3-4b-it-GGUF"
 JARVIS_AUTO_PATH = "gemma-3-4b-it-Q4_K_M.gguf"
 
-# separa frases para contar o limite de respostas faladas
-SENT_RE = re.compile(r"[.!?…]+\s+|[.!?…]+$")
-
 # regras de voz do assistente (o limite de frases e injetado conforme a configuracao)
 JARVIS_INSTRUCTIONS = (
     "Você é o Jarvis, o assistente de voz do Arasaka Mikoshi. A mensagem do usuário chegou por voz "
@@ -63,6 +60,16 @@ def jarvis_greeting(s=None):
 
 
 # ---------------------------------------------------------------- modelo leve automatico
+LIGHT_MAX_B = 9  # bilhoes de parametros: acima disso o assistente ocuparia a placa inteira em segundo plano
+SIZE_RE = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?)b(?=[-_.]|$)")
+
+
+def sentences_done(text):
+    """Quantas frases ja terminaram (o ponto seguido de espaco; "3.5" nao conta). O raciocinio do modelo nao e falado."""
+    text = re.sub(r"<think>[\s\S]*?(</think>|$)", "", text or "")
+    return len(re.findall(r"\w[^\s.!?…]*[.!?…]+[\"')*]*\s", text))
+
+
 def is_light(rel):
     """O arquivo parece um modelo leve de conversa (indicado para o assistente de voz)?
 
@@ -71,7 +78,8 @@ def is_light(rel):
     name = (rel or "").split("/")[-1].lower()
     if not name.endswith(".gguf"):
         return False
-    if not re.search(r"(^|[-_.])\d+(\.\d+)?b([-_.]|$)", name):
+    sizes = [float(x) for x in SIZE_RE.findall(name)]
+    if not sizes or max(sizes) > LIGHT_MAX_B:
         return False
     if re.search(r"mmproj|embed|vision|vl\b|r1\b|qwq|thinking", name):
         return False
@@ -85,9 +93,8 @@ def light_models(models):
         rel = m.get("path") or m.get("rel") or ""
         if not is_light(rel):
             continue
-        mm = re.search(r"(\d+(?:\.\d+)?)b", rel.lower())
-        out.append((float(mm.group(1)) if mm else 0, rel))
-    out.sort(key=lambda x: -min(x[0], 12))
+        out.append((max(float(x) for x in SIZE_RE.findall(rel.split("/")[-1].lower())), rel))
+    out.sort(key=lambda x: -x[0])
     return [rel for _, rel in out]
 
 

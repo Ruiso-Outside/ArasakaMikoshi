@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import subprocess
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -406,12 +407,12 @@ class ApiRoutes:
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         upstream = lease = None
-        sent = {"n": 0, "cut": False}
+        said = {"text": "", "cut": False}
         maxs = int(s.get("jarvis_max_sentences") or 0)  # corta a resposta no limite de frases (0 = sem limite)
 
         def cut(line):
             """Para o stream assim que a resposta passar do limite de frases."""
-            if not maxs or sent["cut"]:
+            if not maxs or said["cut"]:
                 return
             try:
                 chunk = json.loads(line[5:].decode("utf-8"))
@@ -421,9 +422,9 @@ class ApiRoutes:
                 return
             if not text:
                 return
-            sent["n"] += len([x for x in jarvis.SENT_RE.split(text) if x.strip()])
-            if sent["n"] > maxs:
-                sent["cut"] = True
+            said["text"] += text  # as frases sao contadas no texto todo: cada pedaco (token) contava como uma frase
+            if jarvis.sentences_done(said["text"]) >= maxs:
+                said["cut"] = True
                 raise _JarvisCut()
 
         try:
@@ -457,8 +458,11 @@ class ApiRoutes:
                 self.sse({"error": {"message": str(e)}})
             except OSError:
                 pass
-        except (ConnectionError, OSError):
+        except ConnectionError:
             pass  # cliente desistiu: fechar a conexao interrompe a geracao
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            self.sse_safe({"error": {"message": f"Erro interno do assistente: {type(e).__name__}: {e}"}})
         finally:
             if upstream:
                 upstream.close()

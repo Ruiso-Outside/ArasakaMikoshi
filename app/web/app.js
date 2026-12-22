@@ -230,6 +230,7 @@ function setMode(mode) {
   renderModeBars(); updateHint();
   if (typeof applyModeTheme === "function") applyModeTheme();
   if (mode !== "image") ensureModeModel(mode);
+  if (typeof agentKeepAlive === "function") agentKeepAlive(); // fora do modo Agentes, o modelo do agente pode ser descarregado
   if (!S.chat?.messages.length) renderMessages(); // a tela inicial muda com o modo
 }
 $("#modes").onclick = e => { const b = e.target.closest("[data-mode]"); if (b && !S.generating) setMode(b.dataset.mode); };
@@ -253,10 +254,8 @@ function renderModeBars() {
   // pasta de trabalho dos subagentes (mesmas pastas; os subagentes com 📁 trabalham nela)
   const aw = $("#agentsWsSelect");
   if (aw) {
-    const aOpts = (wss.length ? wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>📁 ${esc(baseName(w))}</option>`).join("")
-      : '<option value="">Sem pasta de trabalho</option>') + '<option value="__add">+ Adicionar pasta...</option>';
+    const aOpts = '<option value="">Sem pasta de trabalho</option>' + wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>📁 ${esc(baseName(w))}</option>`).join("") + '<option value="__add">+ Adicionar pasta...</option>';
     if (aw.dataset.sig !== aOpts + S.workspace) { aw.innerHTML = aOpts; aw.dataset.sig = aOpts + S.workspace; }
-    aw.hidden = !wss.length && !S.workspace;
   }
   // modelos de imagem
   const presets = S.media?.image?.presets || {};
@@ -444,10 +443,13 @@ $("#cgList").addEventListener("click", async ev => {
   }
 });
 
-async function saveChat(c = S.chat) {
-  if (!c) return;
-  const r = await api("/api/chats/" + c.id, { method: "PUT", body: c });
-  c.updated = r.updated;
+let saveQueue = Promise.resolve();
+function saveChat(c = S.chat) {
+  if (!c) return Promise.resolve();
+  // um de cada vez: um salvamento antigo não pode chegar depois e apagar a resposta
+  const p = saveQueue.then(async () => { c.updated = (await api("/api/chats/" + c.id, { method: "PUT", body: c })).updated; });
+  saveQueue = p.catch(() => {});
+  return p;
 }
 
 // ------------------------------------------------------------------ anexos (compositor)
@@ -714,6 +716,7 @@ function renderLastMessage() {
 }
 function drawLastMessage() {
   {
+    if (!S.chat?.messages.length) return;
     const box = $("#messages"); const n = S.chat.messages.length;
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     const el = box.querySelector(`.msg[data-i="${n - 1}"]`);
@@ -810,6 +813,11 @@ function sampling() {
 }
 
 async function send() {
+  if (S.generating || S.sending) return; // S.sending: trocando de modelo ou resumindo, antes de a resposta começar
+  S.sending = true;
+  try { await sendNow(); } catch (e) { toast(e.message, 5000); } finally { S.sending = false; }
+}
+async function sendNow() {
   const inp = $("#input"); const text = inp.value.trim();
   if (S.generating) return;
   if (S.attachments.some(a => a.status === "processing")) return toast("Aguarde os anexos terminarem de processar.");
@@ -834,21 +842,24 @@ async function send() {
   S.chat.messages.push({ role: "user", content: text, ...(atts.length ? { attachments: atts } : {}) });
   inp.value = ""; autoGrow(); S.attachments = []; renderAttachTray();
   renderMessages();
+  saveChat().catch(() => {}); // a pergunta não se perde se o app fechar no meio da resposta
   if (mode !== "image") await maybeSummarize();
+  S.sending = false; // daqui em diante quem segura é S.generating, ligado já no começo do dispatch
   await dispatch(mode, { prompt: text });
 }
 
 function dispatch(mode, opts = {}) {
   if (mode === "codex") return runAgent(opts.workspace || S.workspace);
   if (mode === "group") return runGroup(groupById(opts.group) || soloGroup(agentById(String(opts.group || "").replace(/^agent:/, ""))));
-  if (mode === "agents") { const s = currentAgentSel(); return s.group ? runGroup(s.group) : s.agent?.mcp?.length ? runGroup(soloGroup(s.agent)) : generate(false, s.agent); }
+  if (mode === "agents") { const s = currentAgentSel(); return s.group ? runGroup(s.group) : s.agent?.mcp?.length || s.agent?.tools?.includes("files") ? runGroup(soloGroup(s.agent)) : generate(false, s.agent); }
   if (opts.agent) return generate(false, agentById(opts.agent));
   if (mode === "image") return genImage(opts.prompt ?? S.chat.messages.at(-1)?.content ?? "", opts);
   return generate();
 }
 
 function startGenerating() { S.generating = true; S.abort = new AbortController(); setComposerState(); renderMessages(); }
-async function finishGenerating() {
+async function finishGenerating(run) {
+  if (run && S.abort !== run) return saveChat().catch(() => {}); // destravado: outra resposta já pode estar em andamento
   S.generating = false; S.abort = null; setComposerState();
   renderMessages();
   await saveChat().catch(() => {});
@@ -869,6 +880,7 @@ async function generate(isContinue = false, agent = null) {
   const messages = buildMessages();
   if (!isContinue) S.chat.messages.push(msg);
   startGenerating();
+  const run = S.abort;
   const t0 = performance.now(); let tokens = 0;
   try {
     if (S.kb && !isContinue && !agent?.kb) msg.kb = { stage: "searching", name: (KB.list.find(k => k.id === S.kb) || {}).name };
@@ -894,7 +906,7 @@ async function generate(isContinue = false, agent = null) {
     if (!msg.stats && tokens) msg.stats = { tps: tokens / ((performance.now() - t0) / 1000), tokens };
     delete msg._base; delete msg.loadingModel;
     if (msg.web && msg.web.stage !== "done" && msg.web.stage !== "error") delete msg.web;
-    await finishGenerating();
+    await finishGenerating(run);
   }
 }
 
@@ -903,7 +915,7 @@ async function generate(isContinue = false, agent = null) {
 async function resetCodex(manual = false) {
   if (S.generating) S.abort?.abort();
   try { await post("/api/agent/reset", { chat_id: S.chat?.id || "" }); } catch {}
-  if (manual) { S.generating = false; setComposerState(); renderMessages(); toast(t("Codex destravado. Pode mandar a próxima mensagem.")); }
+  if (manual) { S.generating = S.sending = false; setComposerState(); renderMessages(); toast(t("Codex destravado. Pode mandar a próxima mensagem.")); }
 }
 
 async function runAgent(workspace, opts = {}) {
@@ -916,6 +928,7 @@ async function runAgent(workspace, opts = {}) {
     msg.steps.push({ type: "notice", text: t("▶ Continuando de onde parou...") });
   } else S.chat.messages.push(msg);
   startGenerating();
+  const run = S.abort;
   let base = 0, lastPred = 0;
   const lastStep = type => { let s = msg.steps.at(-1); if (!s || s.type !== type) { s = { type, text: "" }; msg.steps.push(s); } return s; };
   try {
@@ -945,7 +958,7 @@ async function runAgent(workspace, opts = {}) {
     else { msg.stopped = msg.stopped || "cancel"; post("/api/agent/reset", { chat_id: S.chat.id }).catch(() => {}); }
   } finally {
     msg.steps.forEach(s => { if (s.status === "running" || s.status === "approval") s.status = "error"; delete s._open; });
-    await finishGenerating();
+    await finishGenerating(run);
   }
 }
 
@@ -958,6 +971,7 @@ async function genImage(prompt, opts = {}) {
   const msg = { role: "assistant", mode: "image", request: prompt, image: { stage: "start", preset, presetName: presetInfo.name } };
   S.chat.messages.push(msg);
   startGenerating();
+  const run = S.abort;
   try {
     await streamChat({ prompt, preset, width: size[0] || 0, height: size[1] || 0 }, S.abort.signal, j => {
       if (j.image) { Object.assign(msg.image, j.image); renderLastMessage(); }
@@ -966,7 +980,7 @@ async function genImage(prompt, opts = {}) {
   } catch (e) {
     msg.error = e.name === "AbortError" ? "Geração cancelada." : e.message;
   } finally {
-    await finishGenerating();
+    await finishGenerating(run);
   }
 }
 

@@ -147,8 +147,8 @@ function pickVoice() {
   const lang = (typeof LANG !== "undefined" ? LANG : "pt-BR").toLowerCase().slice(0, 2);
   return vs.find(v => v.voiceURI === want) || vs.find(v => v.lang.toLowerCase().startsWith(lang)) || null;
 }
-function speakText(text) {
-  speechSynthesis.cancel();
+function speakText(text, append = false) { // append: continua depois do que já está sendo lido
+  if (!append) speechSynthesis.cancel();
   const clean = String(text || "").replace(/<think>[\s\S]*?(<\/think>|$)/g, " ").replace(/```[\s\S]*?```/g, " ").replace(/`([^`]+)`/g, "$1")
     .replace(/https?:\/\/\S+/g, " ").replace(/\[(D?\d+)\]/g, " ").replace(/[*_#>|~\[\]]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return;
