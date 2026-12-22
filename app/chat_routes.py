@@ -8,6 +8,7 @@ import json
 import re
 import select
 import socket
+import subprocess
 import threading
 import traceback
 import urllib.error
@@ -44,6 +45,14 @@ class EngineStream:
     def _dead(self, e=None):
         if self.gone():
             return ConnectionError("cliente desconectou")
+        # a conexao fecha um instante antes de o processo terminar (visto no Windows): sem esperar, a tela ainda via o motor "pronto"
+        for eng in [S.ENGINE_PROC, *list(S.POOL.extra.values())]:
+            proc = eng.proc
+            if proc and eng.port == self.conn_.port:
+                try:
+                    proc.wait(1)
+                except subprocess.TimeoutExpired:  # so a conexao caiu; o motor segue vivo
+                    pass
         return RuntimeError("O motor parou de responder no meio da resposta" + (f": {e}" if e else ". Veja o log em Modelos → Runtime "
                             "e carregue o modelo de novo."))
 

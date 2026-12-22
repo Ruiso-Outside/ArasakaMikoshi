@@ -148,6 +148,8 @@ class H(BaseHTTPRequestHandler):
         t = {"prompt_n": 50, "cache_n": 0, "predicted_n": 3, "predicted_per_second": 40}
         if "motor cai" in last_user(msgs):  # o motor cai no meio da resposta
             self.chunk({"choices": [{"delta": {"content": "metade "}}], "timings": t})
+            self.connection.shutdown(socket.SHUT_RDWR)
+            time.sleep(0.3)  # como no Windows: a conexao fecha antes de o processo terminar
             os._exit(1)
         call = plan(req, msgs)
         if call:
