@@ -142,7 +142,7 @@ async function ask(text) {
   setStatus(t("Pensando..."), "warn");
   const st = J.status?.settings || {};
   const msg = { role: "assistant", content: "" };
-  let spoken = false;
+  let spoken = 0; // quantos caracteres da resposta já foram para a voz
   try {
     await streamChat({ text, history: J.history, model: jarvisModel(J.status) || undefined,
       device: st.jarvis_device === "cpu" ? "cpu" : "gpu", temperature: 0.6, max_tokens: 500 },
@@ -154,8 +154,9 @@ async function ask(text) {
         const d = j.choices?.[0]?.delta || {};
         if (d.content) {
           msg.content += d.content;
-          // fala enquanto escreve: começa a ler na primeira frase completa
-          if (J.speak && !spoken && /[.!?…]\s/.test(msg.content)) { spoken = true; speakText(msg.content); setMood("speaking"); }
+          // fala enquanto escreve: cada frase completa entra na fila da voz
+          const said = splitThink(msg).content; const end = Math.max(-1, ...[...said.matchAll(/[.!?…]+["')*]*\s/g)].map(m => m.index + m[0].length));
+          if (J.speak && end > spoken) { speakText(said.slice(spoken, end), spoken > 0); spoken = end; setMood("speaking"); }
         }
       }, "/api/jarvis/ask");
   } catch (e) {
@@ -172,12 +173,12 @@ async function ask(text) {
     }
   }
   J.busy = false; J.abort = null;
-  const answer = splitThink(msg).content.trim();
+  const full = splitThink(msg).content; const answer = full.trim();
   if (answer) {
     J.history.push({ role: "user", content: text }, { role: "assistant", content: answer });
     J.history = J.history.slice(-16);
     addLine("bot", answer);
-    if (J.speak && !spoken) speakText(answer);
+    if (J.speak && full.slice(spoken).trim()) speakText(full.slice(spoken), spoken > 0);
     setMood(J.speak ? "speaking" : "");
     if (J.speak) { const id = setInterval(() => { if (!speechSynthesis.speaking) { clearInterval(id); if (!J.rec && !J.busy) setMood(""); } }, 400); }
     else if (!J.rec) setMood("");

@@ -20,7 +20,8 @@ import uuid
 from pathlib import Path
 
 import mcp
-from agent import AgentLoop, ToolError, TASK_TOOL, DONE_TOOL, _preview_args, _trim_output, _read_text, _write_exact
+import safeio
+from agent import AgentLoop, AgentRun, ToolError, TASK_TOOL, DONE_TOOL, _read_text, _write_exact, wait_approval
 
 FILE = None
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -34,7 +35,7 @@ MAX_SUBSTEPS = 30          # chamadas de ferramenta por subagente (o Codex usa o
 MAX_DEPTH = 2              # profundidade maxima da delegacao `task`
 SKIP_DIRS = {"node_modules", "__pycache__", ".git", ".venv", "venv", "dist", "build", ".next", ".idea", ".vs"}
 
-# arquivos que o subagente pode ler/escrever sem confirmar (o usuario ve o diff no fim)
+# tipos de arquivo que o subagente pode escrever
 SAFE_EXT = {".txt", ".md", ".markdown", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".yaml", ".yml", ".toml", ".ini",
             ".cfg", ".env", ".log", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".lua", ".luau", ".c", ".h",
             ".cpp", ".hpp", ".cs", ".java", ".go", ".rs", ".rb", ".php", ".pl", ".sh", ".bat", ".ps1", ".sql", ".html",
@@ -96,7 +97,7 @@ def save(doc):
                        "description": _s(g.get("description"), 2000), "steps": steps,
                        "max_retries": max(0, min(int(g.get("max_retries") or 0), 5))})
     out = {"agents": agents, "groups": groups, "updated": time.time()}
-    FILE.write_text(json.dumps(out, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(FILE, json.dumps(out, ensure_ascii=False, indent=1))
     return out
 
 
@@ -114,29 +115,30 @@ def verdict_of(text):
 # ---------------------------------------------------------------- arquivos do subagente (sandbox leve)
 
 def _safe_file(p):
-    if p.suffix.lower() not in SAFE_EXT:
-        raise ToolError(f"Extensao nao permitida ({p.suffix or 'sem extensao'}). O subagente edita texto, codigo, "
+    ext = p.suffix.lower() or (p.name.lower() if p.name.startswith(".") else "")
+    if ext and ext not in SAFE_EXT:  # sem extensao pode (Dockerfile, Makefile, LICENSE)
+        raise ToolError(f"Extensao nao permitida ({ext}). O subagente edita texto, codigo, "
                         "markdown, json, csv, yaml...")
-    if p.stat().st_size > MAX_FILE_BYTES:
+    if p.exists() and p.stat().st_size > MAX_FILE_BYTES:
         raise ToolError("Arquivo grande demais (limite de 2 MB).")
 
 
 def _ag_tools(pipe):
     """Ferramentas de arquivo do subagente, presas na pasta liberada do pipe.
     Lista de {"fn", "tool", "run"}: `tool` vai para o motor, `run` executa."""
-    root = Path(pipe["workspace"]).resolve() if pipe.get("workspace") else None
+    root = Path(pipe["workspace"]).resolve()  # sem pasta liberada, quem chama nao oferece estas ferramentas
 
     def resolve(rel):
         rel = (rel or ".").strip().strip('"').replace("\\", "/")
         p = Path(rel)
-        p = (p if p.is_absolute() else (root or Path.cwd()) / p).resolve()
-        if root is not None and p != root and root not in p.parents:
+        p = (p if p.is_absolute() else root / p).resolve()
+        if p != root and root not in p.parents:
             raise ToolError("Acesso negado: caminho fora da pasta do pipe.")
         return p
 
     def rel_of(p):
         rp = Path(p).resolve()
-        if root is not None and root in rp.parents:
+        if root in rp.parents:
             return rp.relative_to(root).as_posix()
         return rp.name
 
@@ -175,8 +177,7 @@ def _ag_tools(pipe):
     def t_write(path, content):
         p = resolve(path)
         existed = p.exists()
-        if existed:
-            _safe_file(p)
+        _safe_file(p)
         p.parent.mkdir(parents=True, exist_ok=True)
         _write_exact(p, content)
         return f"{'Atualizado' if existed else 'Criado'}: {rel_of(p)} ({content.count(chr(10)) + 1} linhas)"
@@ -185,6 +186,7 @@ def _ag_tools(pipe):
         p = resolve(path)
         if not p.is_file():
             raise ToolError("Arquivo nao encontrado.")
+        _safe_file(p)
         text = _read_text(p)
         crlf = "\r\n" in text
         if crlf:
@@ -276,9 +278,13 @@ def _sub_system(h, ag, group, is_val, total_steps, with_handoff):
 # ---------------------------------------------------------------- execucao de um subagente
 
 def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, history, outputs, feedback,
-                   retries, sampling, pipe=None, depth=0):
+                   retries, sampling, pipe=None, depth=0, delegated=""):
     """Executa uma etapa do pipe no motor `eng` com o laco de ferramentas do Codex (AgentLoop).
-    Devolve (texto, timings); texto None se o cliente desconectou."""
+    pipe: {"workspace": pasta liberada, "confirm_writes": bool, "auto": confirmacoes ja dadas nesta conversa}.
+    delegated: a instrucao de quem delegou (ferramenta `task`).
+    Devolve (texto, timings); levanta ConnectionError (ou devolve texto None) se o cliente desconectou."""
+    pipe = pipe if pipe is not None else {}
+    auto = pipe.setdefault("auto", {})
     if depth > MAX_DEPTH:
         return "Erro: profundidade maxima de delegacao atingida.", None
     model_name = Path(eng.model).stem if eng.model else ""
@@ -290,14 +296,17 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
     # -- ferramentas deste subagente
     tools, file_tools, mcp_map = [], [], {}
     tl = _tools_of(ag)
-    if "files" in tl:
-        file_tools = _ag_tools(pipe or {})
+    if "files" in tl and pipe.get("workspace"):
+        file_tools = _ag_tools(pipe)
         tools += [ft["tool"] for ft in file_tools]
+    elif "files" in tl:
+        emit({"group": {"type": "notice", "level": "error", "text": "⚠ Este agente usa arquivos, mas nenhuma pasta de trabalho está "
+                        "escolhida: ele vai responder sem ler nem gravar arquivos."}})
     if ag.get("mcp"):
         mtools, mcp_map = mcp.MANAGER.toolset(ag["mcp"], lambda: emit(None),
                                               lambda name, err: emit({"group": {"type": "notice", "level": "error", "text": f"⚠ {err}"}}))
         tools += mtools
-        if not tools:
+        if not mtools:
             emit({"group": {"type": "notice", "level": "error", "text": "⚠ Nenhuma ferramenta MCP disponível para este agente."}})
     handoff = len(steps) > 1  # em pipes, qualquer etapa pode delegar e entrega com `done`
     if handoff:
@@ -306,8 +315,18 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
     def confirm(name, args):
         if name in mcp_map:
             srv, tool = mcp_map[name]
-            return mcp.needs_approval(srv, tool)
-        return name in ("ag_write", "ag_edit")  # arquivos: sem confirmar (o diff aparece no fim)
+            return mcp.needs_approval(srv, tool) and not auto.get("mcp:" + srv.cfg["id"])
+        return name in ("ag_write", "ag_edit") and bool(pipe.get("confirm_writes")) and not auto.get("files")
+
+    def ask(name, call_id, args):
+        """Permitir / Sempre nesta conversa / Negar, na tela."""
+        ans = wait_approval(call_id, lambda: emit({"group": {"type": "approval", "id": call_id, "name": name, "args": args}}),
+                            lambda: emit(None), AgentRun.PENDING)
+        if ans is None:
+            raise ConnectionError("cliente desconectou")
+        if ans.get("ok") and ans.get("always"):
+            auto["mcp:" + mcp_map[name][0].cfg["id"] if name in mcp_map else "files"] = True
+        return bool(ans.get("ok"))
 
     def execute(name, args):
         if name == "task":
@@ -320,9 +339,10 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
             if idx is None:
                 raise ToolError(f"\"{target['name']}\" não está neste grupo.")
             emit({"group": {"type": "notice", "text": f"⤷ Delegando para {target['icon']} {target['name']}..."}})
-            sub_out, sub_fb, sub_rt = {}, {}, {}
-            text, _ = run_agent_step(h, emit, group, agents, steps, idx, target, steps[idx]["role"] == "validator",
-                                     eng, task_msg, history, sub_out, sub_fb, sub_rt, sampling, pipe, depth + 1)
+            sub_val = steps[idx]["role"] == "validator"
+            text, _ = run_agent_step(h, emit, group, agents, steps, idx, target, sub_val, eng, task_msg, history,
+                                     dict(outputs), {}, {}, sampling, pipe, depth + 1, str(args.get("instruction") or ""))
+            emit({"group": {"type": "step_end", "index": idx, "verdict": verdict_of(text) if sub_val else None}})
             return text or "(o agente não devolveu resposta)"
         if name == "done":
             return "Entregue. Encerre agora com o resultado final."
@@ -332,8 +352,10 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
         if name in mcp_map:  # ferramentas MCP do subagente (mcp__<servidor>__<ferramenta>)
             srv, tool = mcp_map[name]
             try:
-                res = srv.call(tool["name"], args)
+                res = srv.call(tool["name"], args, ping=lambda: emit(None))
             except mcp.MCPError as e:
+                if not emit(None):
+                    raise ConnectionError("cliente desconectou") from e
                 raise ToolError(str(e)) from e
             text, images = mcp.result_text(res, h.save_tool_image)
             return {"text": text, "image": images[0]} if images else text
@@ -352,6 +374,8 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
         old, fb = feedback.pop(i)
         user += (f"\n\nSua resposta anterior foi REPROVADA pelo validador.\n\nSua resposta anterior:\n{old}"
                  f"\n\nFeedback do validador:\n{fb}\n\nRefaça a sua parte corrigindo os problemas apontados.")
+    if delegated:
+        user += f"\n\nTAREFA DELEGADA A VOCÊ por outro agente do grupo (faça só isto):\n{delegated}"
     if len(steps) > 1:
         user += (f"\n\n---\nSUA FUNÇÃO (responda cumprindo exatamente isto):\n{_role_text(ag)}"
                  + (VALIDATOR_SUFFIX if is_val else ""))
@@ -370,24 +394,28 @@ def run_agent_step(h, emit, group, agents, steps, i, ag, is_val, eng, task_msg, 
     class _H:
         engine_call = h.engine_call
         split_content = h.split_content
-        apply_model_sampling = h.apply_model_sampling
+        client_gone = staticmethod(getattr(h, "client_gone", lambda: False))
         loading_notifier = getattr(h, "loading_notifier", None)
         reply_rule = h.reply_rule
 
         def __init__(self):
             self.engine_port = h.engine_port
 
+        def apply_model_sampling(self, payload, rel, temperature=None):
+            return h.apply_model_sampling(payload, rel or eng.model, ag.get("temperature"))
+
         def sse_safe(self, obj):
-            if obj is None:
-                return h.sse_safe(None)  # ping
             if isinstance(obj, dict) and "agent" in obj:
-                obj = {"group": obj["agent"]}
+                ev = obj["agent"]
+                if ev.get("type") == "text":
+                    ev = {**ev, "type": "delta"}  # o nome que a tela espera no modo Agentes (sem isto o texto nao aparecia)
+                obj = {"group": ev}
             return h.sse_safe(obj)
 
     loop = AgentLoop(_H(), None, eng.n_ctx, sampling, system, tools, max_steps=MAX_SUBSTEPS,
-                     confirm=confirm, execute=execute, handoff=True)
+                     confirm=confirm, ask=ask, execute=execute, handoff=True)
     text, timings = loop.run(messages)
-    return text, timings
+    return THINK_RE.sub("", text).strip(), timings
 
 
 def run_group(h, group_id, task_msg, history, sampling, pipe=None):

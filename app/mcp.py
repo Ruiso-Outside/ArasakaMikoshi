@@ -21,6 +21,7 @@ from collections import deque
 from pathlib import Path
 
 import nettls
+import safeio
 
 PROTOCOL = "2025-06-18"
 CLIENT_INFO = {"name": "Arasaka Mikoshi", "version": "1"}
@@ -255,7 +256,7 @@ def load():
 
 
 def _write(data):
-    FILE.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(FILE, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def save(servers):
@@ -326,7 +327,10 @@ class StdioClient:
             if not isinstance(msg, dict):
                 continue
             if "method" in msg:
-                self._incoming(msg)
+                try:
+                    self._incoming(msg)
+                except MCPError:  # nao deu para responder: sem isto a leitura parava e os pedidos esperavam ate o limite
+                    pass
             elif msg.get("id") in self.pending:
                 slot = self.pending[msg["id"]]
                 slot["msg"] = msg
@@ -482,6 +486,7 @@ class Server:
         self.tools = []
         self.state, self.error, self.info, self.instructions = "parado", "", {}, ""
         self.lock = threading.Lock()
+        self.calls = 0  # ferramentas rodando agora
 
     def connect(self, ping=None):
         with self.lock:
@@ -534,12 +539,15 @@ class Server:
 
     def call(self, tool, args, timeout=300, ping=None):
         self.connect(ping)
+        self.calls += 1
         try:
             return self.client.request("tools/call", {"name": tool, "arguments": args or {}}, timeout=timeout, ping=ping)
         except MCPError:
             if not self.client or not self.client.alive():
                 self.state = "erro"
             raise
+        finally:
+            self.calls -= 1
 
     def empty_hint(self):
         hint = " Abra o Roblox Studio com um jogo (place) e tente de novo." if "roblox" in self.cfg["name"].lower() else ""
@@ -593,39 +601,35 @@ class Manager:
         self.enabled = True  # False: ferramentas MCP desligadas em "O que carregar" (nenhum servidor existe nem conecta)
 
     def sync(self, cfgs=None):
-        """Aplica a configuracao: fecha servidores removidos ou alterados.
-        Sem cfgs, le o arquivo e junta os embutidos (o Construct pode ter aparecido); com cfgs (a lista da tela),
-        os embutidos so param de existir se o Construct de fato saiu do PC (senao um sync em segundo plano
-        apagaria o que o usuario acabou de salvar)."""
-        cfgs = load() + builtin_servers() if cfgs is None else cfgs
-        cfgs = [_local_rea(c) for c in cfgs if c.get("id") not in BUILTIN_IDS]
-        if cfgs is not None:
-            have = {c.get("id") for c in cfgs}
-            cfgs += [b for b in builtin_servers() if b["id"] not in have]
+        """Aplica a configuracao (cfgs = a lista da tela; None = a do arquivo): fecha servidores removidos ou alterados.
+        Os embutidos (Construct, modulos da Central) entram sempre, enquanto existirem no PC."""
+        cfgs = load() if cfgs is None else cfgs
+        cfgs = [_local_rea(c) for c in cfgs if c.get("id") not in BUILTIN_IDS] + builtin_servers()
         if not self.enabled:
             cfgs = []
+        gone = []
         with self.lock:
             new = {}
             for c in cfgs:
                 old = self.servers.get(c["id"])
                 same = old and {k: old.cfg.get(k) for k in ("type", "command", "args", "env", "url")} == \
                     {k: c.get(k) for k in ("type", "command", "args", "env", "url")}
-                if same:
+                # o projeto do Construct segue o aberto por ultimo no editor: trocar no meio de uma ferramenta derrubava a tarefa
+                if same or (old and old.calls and c["id"] == CONSTRUCT_ID):
+                    if not same:
+                        new[c["id"]] = old  # troca no proximo sync, quando a ferramenta terminar
+                        continue
                     old.cfg = c
                     new[c["id"]] = old
                 else:
                     if old:
-                        old.close()
+                        gone.append(old)
                     new[c["id"]] = Server(c)
-            # um servidor que saiu do meio da execucao (ex.: o Construct do sync em segundo plano) nao pode
-            # derrubar o laco de um agente no meio de um pipe
-            for sid, old in self.servers.items():
-                if sid not in new:
-                    threading.Thread(target=old.close, daemon=True).start()
-            for sid, old in self.servers.items():
-                if sid not in new:
-                    old.close()
+            gone += [old for sid, old in self.servers.items() if sid not in new]
             self.servers = new
+        for old in gone:  # fora da trava: fechar pode esperar uma conexao em andamento e travaria a tela
+            old.state = "parado"
+            threading.Thread(target=old.close, daemon=True).start()
 
     def get(self, sid):
         if not self.servers and FILE:

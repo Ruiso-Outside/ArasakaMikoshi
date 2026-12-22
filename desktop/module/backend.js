@@ -102,6 +102,8 @@ exports.activate = (ctx) => {
       env: { ...process.env, LLM_HOME: config.homeDir, LLM_PORT: String(PORT), LLM_PARENT_PID: String(process.pid),
         PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" },
     });
+    log.on("error", (e) => diag(`server.log: ${e.message}`)); // disco cheio ou desmontado: sem isto a Central caía junto
+    server.on("error", (e) => { diag(`não foi possível iniciar o servidor interno: ${e.message}`); server = null; });
     server.stdout.pipe(log); server.stderr.pipe(log);
     server.on("exit", (code) => {
       server = null; serverReady = false;

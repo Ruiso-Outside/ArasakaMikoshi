@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
+from collections import deque
 from pathlib import Path
 
 import mcp
@@ -295,6 +296,9 @@ def _trim_output(s):
     return s[:half] + f"\n\n... ({len(s) - MAX_OUTPUT} caracteres omitidos) ...\n\n" + s[-half:]
 
 
+MAX_CMD_BYTES = 512 * 1024  # do comeco e do fim da saida de um comando (o modelo recebe bem menos)
+
+
 def tool_run_command(ws, command, cwd=None, timeout=120, heartbeat=None):
     d = ws.path(cwd or ".")
     timeout = max(5, min(int(timeout or 120), 900))
@@ -306,8 +310,22 @@ def tool_run_command(ws, command, cwd=None, timeout=120, heartbeat=None):
     else:  # Linux: bash, num grupo de processos próprio para encerrar tudo de uma vez
         proc = subprocess.Popen(["bash", "-lc", command], cwd=str(d), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
-    chunks = []
-    reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
+    head, tail, size = bytearray(), deque(), [0, 0]  # size: total lido, bytes em tail
+
+    def read():
+        # guarda so o comeco e o fim: um comando que escreve sem parar enchia a RAM ate derrubar o servidor
+        for data in iter(lambda: proc.stdout.read1(65536), b""):
+            size[0] += len(data)
+            room = MAX_CMD_BYTES - len(head)
+            if room > 0:
+                head.extend(data[:room])
+                data = data[room:]
+            if data:
+                tail.append(data)
+                size[1] += len(data)
+                while size[1] - len(tail[0]) >= MAX_CMD_BYTES:
+                    size[1] -= len(tail.popleft())
+    reader = threading.Thread(target=read, daemon=True)
     reader.start()
     start = time.time()
     timed_out = False
@@ -329,11 +347,15 @@ def tool_run_command(ws, command, cwd=None, timeout=120, heartbeat=None):
             except OSError:
                 pass
     reader.join(5)
-    out = (chunks[0] if chunks else b"").decode("utf-8", "replace").replace("\r\n", "\n").strip()
+    if not reader.is_alive():  # um programa deixado em segundo plano ainda pode estar usando a saida
+        proc.stdout.close()
+    lost = size[0] - len(head) - size[1]
+    raw = bytes(head) + (f"\n... ({lost} bytes omitidos) ...\n".encode() if lost > 0 else b"") + b"".join(list(tail))
+    out = raw.decode("utf-8", "replace").replace("\r\n", "\n").strip()
     if timed_out is None:
         raise ToolError("Comando interrompido pelo usuario.")
-    head = f"[codigo de saida: {proc.returncode}]" if not timed_out else f"[tempo esgotado apos {timeout}s; processo encerrado]"
-    return head + ("\n" + _trim_output(out) if out else "\n(sem saida)")
+    status = f"[codigo de saida: {proc.returncode}]" if not timed_out else f"[tempo esgotado apos {timeout}s; processo encerrado]"
+    return status + ("\n" + _trim_output(out) if out else "\n(sem saida)")
 
 
 # ---------------------------------------------------------------- pontos de restauracao
@@ -557,6 +579,13 @@ def wait_approval(call_id, send_event, ping, pending):
         return pending[call_id]["answer"] or {"ok": False}
     finally:
         pending.pop(call_id, None)
+
+
+def raise_engine_error(event):
+    """O motor pode avisar de um erro no meio da resposta; ignorado, a tarefa parava sem explicacao."""
+    e = event.get("error")
+    if e:
+        raise RuntimeError((e.get("message") if isinstance(e, dict) else "") or str(e))
 
 
 class AgentRun:
@@ -893,6 +922,7 @@ class AgentRun:
                         j = json.loads(line[5:])
                     except ValueError:
                         continue
+                    raise_engine_error(j)
                     if j.get("timings"):
                         timings = j["timings"]
                         self.send({"timings": j["timings"]})
@@ -975,10 +1005,16 @@ class AgentLoop:
         self.messages = []
 
     def send(self, obj):
-        return self.h.sse_safe(obj)
+        """Sem ninguem ouvindo (Parar, janela fechada) o laco acaba: antes ele seguia chamando ferramentas sozinho."""
+        if not self.h.sse_safe(obj):
+            raise ConnectionError("cliente desconectou")
+        return True
 
-    def send_ping(self):
-        return self.h.sse_safe(None)
+    def _check_client(self):
+        """Confere a conexao antes de agir (a primeira escrita depois de o cliente sair ainda pode dar certo)."""
+        gone = getattr(self.h, "client_gone", None)
+        if gone and gone():
+            raise ConnectionError("cliente desconectou")
 
     def _call(self, payload):
         return self.h.engine_call(payload, True)
@@ -997,15 +1033,10 @@ class AgentLoop:
     def _needs_approval(self, name, args):
         if self.confirm is None:
             return False
-        try:
-            return bool(self.confirm(name, args))
-        except Exception:  # noqa: BLE001
-            return False
+        return bool(self.confirm(name, args))
 
     def _ask_approval(self, name, call_id, args):
-        if self.ask is not None:
-            return self.ask(name, call_id, args)
-        return True
+        return bool(self.ask and self.ask(name, call_id, args))  # sem quem perguntar, a acao nao roda
 
     def _ev(self, ev):
         return self.send({"agent": ev})
@@ -1023,6 +1054,7 @@ class AgentLoop:
                     j = json.loads(line[5:])
                 except ValueError:
                     continue
+                raise_engine_error(j)
                 if j.get("timings"):
                     timings = j["timings"]
                     self.send({"timings": j["timings"]})
@@ -1051,8 +1083,13 @@ class AgentLoop:
         self.fit = ctxfit.Fit(self.n_ctx, self.tools)
         self.messages = messages
         text, timings = "", None
-        for _ in range(self.max_steps):
-            payload = {"messages": messages, "tools": self.tools, "tool_choice": "auto", "stream": True,
+        for step in range(self.max_steps + 1):
+            last = step == self.max_steps  # acabaram os passos: so entrega o que tem
+            if last:
+                self._ev({"type": "notice", "text": f"⏸ Limite de {self.max_steps} passos atingido: pedindo o resultado final."})
+                messages.append({"role": "user", "content": "O limite de passos acabou. Nao chame mais ferramentas: entregue agora "
+                                 "o resultado final com o que ja foi feito e diga o que faltou."})
+            payload = {"messages": messages, "tools": self.tools, "tool_choice": "none" if last else "auto", "stream": True,
                        "cache_prompt": True, "timings_per_token": True, "parallel_tool_calls": True, **self.sampling}
             self.h.apply_model_sampling(payload, "", None)
             content, calls, t = self._stream(payload)
@@ -1068,7 +1105,9 @@ class AgentLoop:
             if not tcs:
                 text += content
                 break
-            self._ev({"type": "step_end"})
+            if last:  # insistiu em chamar ferramentas
+                text += content or f"(O agente parou no limite de {self.max_steps} passos sem entregar um resultado.)"
+                break
             done_result = None
             for tc in tcs:
                 name = tc["function"]["name"]
@@ -1081,28 +1120,18 @@ class AgentLoop:
                 else:
                     result, ok = None, True
                 self._ev({"type": "tool_start", "id": tc["id"], "name": name, "args": self._preview(args)})
-                if result is None and name in ("task", "done"):
-                    pass  # delegar e entregar nunca pedem confirmacao
-                elif result is None and self._needs_approval(name, args):
-                    if self._ask_approval(name, tc["id"], self._preview(args)):
-                        try:
-                            r = self._tool_result(name, args)
-                            if isinstance(r, dict):
-                                result = r.get("text", "")
-                                if r.get("image"):
-                                    self._ev({"type": "tool_image", "id": tc["id"], "image": r["image"]})
-                            else:
-                                result = r
-                        except ToolError as e:
-                            result, ok = f"Erro: {e}", False
-                        except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
-                            result, ok = f"Erro: {type(e).__name__}: {e}", False
-                    else:
-                        result, ok = "O usuario NEGOU esta acao. Nao tente de novo; siga sem ela ou pergunte o que ele prefere.", False
-                elif result is None:
+                self._check_client()
+                image = None
+                # delegar e entregar nunca pedem confirmacao
+                if result is None and name not in ("task", "done") and self._needs_approval(name, args) \
+                        and not self._ask_approval(name, tc["id"], self._preview(args)):
+                    result, ok = "O usuario NEGOU esta acao. Nao tente de novo; siga sem ela ou pergunte o que ele prefere.", False
+                if result is None:
                     try:
                         r = self._tool_result(name, args)
-                        result = r if isinstance(r, str) else r.get("text", "")
+                        result, image = (r.get("text", ""), r.get("image")) if isinstance(r, dict) else (r, None)
+                    except ConnectionError:
+                        raise  # o cliente saiu durante a ferramenta
                     except ToolError as e:
                         result, ok = f"Erro: {e}", False
                     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
@@ -1115,7 +1144,7 @@ class AgentLoop:
                 if self.cap_results:
                     result = self.fit.cap(result)
                 messages.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
-                self._ev({"type": "tool_end", "id": tc["id"], "ok": ok, "result": _trim_output(result)[:6000]})
+                self._ev({"type": "tool_end", "id": tc["id"], "ok": ok, "result": _trim_output(result)[:6000], "image": image})
             if self.handoff and done_result is not None:
                 text += ("\n\n" if text else "") + done_result
                 break

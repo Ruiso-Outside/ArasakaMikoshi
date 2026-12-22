@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +46,7 @@ import media
 import nettls
 import parts
 import promptcache
+import safeio
 import sprites
 import strata
 import tune
@@ -162,12 +164,20 @@ SECRETS = ("hf_token", "google_api_key", "api_key")
 _settings_lock = threading.Lock()
 
 
+_settings_good = {}  # a ultima leitura que deu certo
+
+
 def load_settings():
     s = dict(DEFAULT_SETTINGS)
     try:
-        s.update(json.loads(SETTINGS_FILE.read_text("utf-8")))
-    except (OSError, ValueError):
+        saved = json.loads(SETTINGS_FILE.read_text("utf-8"))
+        s.update(saved)
+        _settings_good.clear()
+        _settings_good.update(saved)
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, TypeError):  # ocupado ou danificado: os padroes apagariam as pastas liberadas e os modelos escolhidos
+        s.update(_settings_good)
     return s
 
 
@@ -177,7 +187,7 @@ def save_settings(new):
         for k, v in new.items():
             if k in DEFAULT_SETTINGS:
                 s[k] = v
-        SETTINGS_FILE.write_text(json.dumps(s, indent=2, ensure_ascii=False), "utf-8")
+        safeio.write_text(SETTINGS_FILE, json.dumps(s, indent=2, ensure_ascii=False))
         return s
 
 
@@ -232,7 +242,10 @@ def add_stats(timings=None, searches=0):
             st["completion_tokens"] += int(timings.get("predicted_n") or 0)
             st["requests"] += 1
         st["searches"] = st.get("searches", 0) + searches
-        STATS_FILE.write_text(json.dumps(st), "utf-8")
+        try:
+            safeio.write_text(STATS_FILE, json.dumps(st), sync=False)
+        except OSError:  # contador: nao vale derrubar a resposta por ele
+            pass
 
 
 # ---------------------------------------------------------------- rede
@@ -494,7 +507,8 @@ def vram_guard():
         ENGINE_PROC.stop()
     else:
         return
-    POOL.quick_error = "Descarregado pela proteção de VRAM (a placa de vídeo encheu). Carregue de novo quando liberar memória."
+    # os dois: sem isto o assistente de voz voltava a carregar em 30 s, enchia a placa e era descarregado de novo, sem parar
+    POOL.quick_error = POOL.jarvis_error = "Descarregado pela proteção de VRAM (a placa de vídeo encheu). Carregue de novo quando liberar memória."
     DIAG["guard"] = {"at": time.time(), "what": what}
     DIAG["full_count"] = 0
     diag_log(f"PROTEÇÃO DE VRAM: descarreguei {what}")
@@ -755,10 +769,15 @@ class EngineProcess:
         self.moe = False  # carregado com o cache de especialistas (MoE)
         self.log = deque(maxlen=400)
         self.lock = threading.Lock()
+        self.start_lock = threading.RLock()  # uma carga por vez: duas juntas deixavam um llama-server orfao ocupando a placa
         self.job = _job_object()
         self._strata_gen = 0
 
     def stop(self):
+        with self.start_lock:
+            self._stop()
+
+    def _stop(self):
         with self.lock:
             p, self.proc = self.proc, None
             was_strata = self.backend == "strata" and self.state != "stopped"
@@ -775,6 +794,10 @@ class EngineProcess:
                 p.kill()
 
     def start(self, model_rel, s, device=None, embed=False, no_mtp=False, ctx=None, kv=None):
+        with self.start_lock:
+            return self._start(model_rel, s, device, embed, no_mtp, ctx, kv)
+
+    def _start(self, model_rel, s, device=None, embed=False, no_mtp=False, ctx=None, kv=None):
         """ctx: contexto ja ajustado (nova tentativa depois de faltar memoria); None = o das configuracoes.
         kv: tipo do cache do contexto ja ajustado (o motor recusou o de 8 bits); None = o das configuracoes."""
         if strata.parse_id(model_rel):
@@ -941,6 +964,12 @@ class EngineProcess:
                 pass
             # modelo pequeno ou ja no cache do disco fica pronto em instantes: confere mais vezes no comeco
             time.sleep(0.1 if time.monotonic() - started < 3 else 0.5)
+        with self.start_lock:  # se outra carga comecou enquanto isso, `proc` ja nao e o atual e nada e refeito
+            if proc is self.proc:
+                self._load_failed(proc)
+
+    def _load_failed(self, proc):
+        """O motor fechou ao carregar: tenta de novo com menos (contexto, cache, acelerador) ou explica o erro."""
         model_rel, s, device, embed, no_mtp = self._args
         used = getattr(self, "ctx_used", 0)
         hint = winrt.crash_hint(proc.poll()) if proc is self.proc else ""
@@ -1015,7 +1044,10 @@ class EngineProcess:
 
     def status(self):
         if self.state == "ready" and self.proc and self.proc.poll() is not None:
-            self.state, self.error = "error", "O motor fechou inesperadamente (veja o log)."
+            tail = [l for l in list(self.log)[-6:] if l]
+            self.state = "error"
+            self.error = "O motor fechou inesperadamente. Carregue o modelo de novo. Últimas linhas do log:\n" + "\n".join(tail)
+            diag_log(f"motor caiu em uso ({self.model}, código {self.proc.poll()}): " + " | ".join(tail[-4:]))
         return {"state": self.state, "model": self.model, "backend": self.backend, "error": self.error,
                 "label": strata.label(self.model) if self.backend == "strata" else "",
                 "kv_cache": getattr(self, "kv_type", "f16"),
@@ -1057,7 +1089,7 @@ class EnginePool:
         threading.Thread(target=self._reaper, daemon=True).start()
 
     def _free_port(self):
-        used = {ENGINE_PORT} | {e.port for e in self.extra.values()}
+        used = {ENGINE_PORT} | {e.port for e in list(self.extra.values())}
         for port in range(ENGINE_PORT + 1, ENGINE_PORT + 60):
             if port in used:
                 continue
@@ -1075,7 +1107,7 @@ class EnginePool:
         """Memoria ocupada pelos modelos carregados no dispositivo (bytes)."""
         alive = ("ready", "loading")
         total = model_bytes(ENGINE_PROC.model) + self.OVERHEAD if ENGINE_PROC.state in alive and ENGINE_PROC.device == device else 0
-        return total + sum(model_bytes(e.model) + self.OVERHEAD for e in self.extra.values() if e.state in alive and e.device == device)
+        return total + sum(model_bytes(e.model) + self.OVERHEAD for e in list(self.extra.values()) if e.state in alive and e.device == device)
 
     @staticmethod
     def _capacity(device):
@@ -1104,7 +1136,7 @@ class EnginePool:
         # sem configuracao explicita, o assistente usa o modelo leve ja baixado (ou baixa um na primeira vez)
         if not model:
             model = (jarvis.light_models(list_models()) or [""])[0]
-        e = next((e for (m, d), e in self.extra.items() if m == model and e.state in ("ready", "loading")), None)
+        e = next((e for (m, d), e in list(self.extra.items()) if m == model and e.state in ("ready", "loading")), None)
         if not e and model == ENGINE_PROC.model and ENGINE_PROC.state in ("ready", "loading"):
             e = ENGINE_PROC
         loading = getattr(self, "_jarvis_loading", False) and not getattr(self, "_jarvis_cancel", False)
@@ -1196,15 +1228,16 @@ class EnginePool:
         self.released.discard(model_rel)
         if not model_rel or (model_rel == ENGINE_PROC.model and device in ("auto", ENGINE_PROC.device)):
             eng = ENGINE_PROC
+            eng.status()  # percebe um motor que caiu desde a ultima consulta
             if not model_rel and eng.state != "ready":
-                raise RuntimeError("Nenhum modelo carregado. Carregue um modelo no topo do app.")
+                raise RuntimeError(eng.error or "Nenhum modelo carregado. Carregue um modelo no topo do app.")
         else:
             if not (MODELS / model_rel).is_file():
                 raise RuntimeError(f"O modelo \"{model_display(model_rel)}\" não foi encontrado. Escolha outro.")
             with self.lock:
                 def alive(e):
                     return e.state in ("ready", "loading") and not (e.proc and e.proc.poll() is not None)
-                cands = [e for (m, d), e in self.extra.items() if m == model_rel and alive(e) and device in ("auto", d)]
+                cands = [e for (m, d), e in list(self.extra.items()) if m == model_rel and alive(e) and device in ("auto", d)]
                 eng = sorted(cands, key=lambda e: e.state != "ready")[0] if cands else None
                 if not eng:
                     where = self._resolve(device, model_bytes(model_rel))
@@ -1287,7 +1320,7 @@ class EnginePool:
 
     def status(self):
         return [{"model": m, "name": model_display(m), "device": d, "state": e.status()["state"], "port": e.port,
-                 "busy": e.busy, "idle": round(time.time() - e.last_used)} for (m, d), e in self.extra.items()]
+                 "busy": e.busy, "idle": round(time.time() - e.last_used)} for (m, d), e in list(self.extra.items())]
 
     def memory(self):
         total, avail = ram_info()
@@ -1297,7 +1330,7 @@ class EnginePool:
     def quick_status(self):
         s = load_settings()
         model = s.get("quick_model", "")
-        e = next((e for (m, d), e in self.extra.items() if m == model and e.state in ("ready", "loading")), None)
+        e = next((e for (m, d), e in list(self.extra.items()) if m == model and e.state in ("ready", "loading")), None)
         if not e and model and model == ENGINE_PROC.model and ENGINE_PROC.state in ("ready", "loading"):
             e = ENGINE_PROC
         loading = getattr(self, "_quick_loading", False) and not getattr(self, "_quick_cancel", False)
@@ -1957,7 +1990,7 @@ def save_cgroup(b):
             old = {}
     g = {"id": gid, "name": str(b["name"]).strip()[:80], "context": str(b.get("context") or "")[:100000],
          "kb": str(b.get("kb") or ""), "created": old.get("created") or time.time(), "updated": time.time()}
-    f.write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(f, json.dumps(g, ensure_ascii=False, indent=1))
     return g
 
 
@@ -2206,6 +2239,41 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
         pass
 
     # helpers
+    _replied = False
+
+    def send_response(self, code, message=None):
+        self._replied = True
+        super().send_response(code, message)
+
+    def _safe(self, fn):
+        """Um erro inesperado numa rota vira uma resposta com o motivo (antes a conexao caia e a tela so dizia "Failed to fetch")."""
+        self._replied = False
+        try:
+            return fn()
+        except ConnectionError:
+            self.close_connection = True  # o cliente saiu
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            diag_log(f"erro em {self.command} {self.path.split('?')[0]}: {type(e).__name__}: {e}")
+            self.close_connection = True
+            if not self._replied:
+                try:
+                    self.send_json({"error": f"Erro interno: {type(e).__name__}: {e}"}, 500)
+                except OSError:
+                    pass
+
+    def do_GET(self):
+        return self._safe(self._get)
+
+    def do_POST(self):
+        return self._safe(self._post)
+
+    def do_PUT(self):
+        return self._safe(self._put)
+
+    def do_DELETE(self):
+        return self._safe(self._delete)
+
     def send_json(self, obj, code=200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -2243,7 +2311,7 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
         return False
 
     # rotas
-    def do_GET(self):
+    def _get(self):
         if not self.check_host():
             return
         url = urllib.parse.urlparse(self.path)
@@ -2266,6 +2334,8 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
             return self.static(p)
         except urllib.error.HTTPError as e:
             self.send_json({"error": f"HTTP {e.code}: {e.reason}"}, 502)
+        except ConnectionError:
+            raise
         except (urllib.error.URLError, OSError) as e:
             self.send_json({"error": f"Sem conexao: {e}"}, 502)
 
@@ -2286,7 +2356,7 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
         self.end_headers()
         self.wfile.write(data)
 
-    def do_POST(self):
+    def _post(self):
         if not self.check_host():
             return
         if not self.check_origin():
@@ -2314,7 +2384,7 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
         except ValueError as e:
             self.send_json({"error": str(e)}, 400)
 
-    def do_PUT(self):
+    def _put(self):
         if not self.check_host():
             return
         if not self.check_origin():
@@ -2365,11 +2435,11 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
                 return self.send_json({"error": "id invalido"}, 400)
             b["id"] = cid
             b["updated"] = time.time()
-            (CHATS / f"{cid}.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), "utf-8")
+            safeio.write_text(CHATS / f"{cid}.json", json.dumps(b, ensure_ascii=False, indent=1))
             return self.send_json({"ok": True, "updated": b["updated"]})
         self.send_json({"error": "rota desconhecida"}, 404)
 
-    def do_DELETE(self):
+    def _delete(self):
         if not self.check_host():
             return
         if not self.check_origin():

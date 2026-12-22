@@ -59,7 +59,7 @@ function currentAgentSel() {
 let keepSent = "";
 function agentKeepAlive() {
   const s = currentAgentSel();
-  const model = (s.agent?.model || (s.group?.steps.map(st => agentById(st.agent)?.model).find(Boolean) || "")) || "";
+  const model = S.mode !== "agents" ? "" : (s.agent?.model || (s.group?.steps.map(st => agentById(st.agent)?.model).find(Boolean) || "")) || "";
   if (model === keepSent) return;
   keepSent = model;
   post("/api/agent/keep", { model }).catch(() => {});
@@ -212,7 +212,7 @@ $("#agentEditor").addEventListener("click", async e => {
     syncDraft(); const i = +st.closest(".step-row").dataset.i; const s = d.steps;
     if (st.dataset.step === "del") s.splice(i, 1);
     if (st.dataset.step === "up" && i > 0) [s[i - 1], s[i]] = [s[i], s[i - 1]];
-    if (st.dataset.step === "down" && i < s.length - 1) [s[i + 1], s[i]] = [s[i], s[i - 1]];
+    if (st.dataset.step === "down" && i < s.length - 1) [s[i + 1], s[i]] = [s[i], s[i + 1]];
     return renderAgentEditor();
   }
   const act = e.target.closest("[data-ag]")?.dataset.ag; if (!act) return;
@@ -249,9 +249,11 @@ async function runGroup(group) {
   const messages = buildMessages();
   S.chat.messages.push(msg);
   startGenerating();
+  const run = S.abort;
   let base = 0, lastPred = 0, cur = null;
+  const open = []; // etapas abertas: a que delegou continua recebendo os eventos dela quando a outra termina
   try {
-    await streamChat({ group_id: group.id, messages, workspace: S.workspace || "", ...sampling() }, S.abort.signal, j => {
+    await streamChat({ group_id: group.id, chat_id: S.chat.id, messages, workspace: S.workspace || "", ...sampling() }, S.abort.signal, j => {
       if (j.timings) {
         const tp = j.timings.predicted_n || 0;
         if (tp < lastPred) base += lastPred; // passo novo do laco de ferramentas do subagente
@@ -262,14 +264,14 @@ async function runGroup(group) {
       if (j.kb && cur) cur.kb = { ...cur.kb, ...j.kb };
       const g = j.group;
       if (g?.type === "loading") msg.loadingModel = { index: g.index, model: g.model };
-      if (g?.type === "step_start") { msg.loadingModel = null; base += lastPred; lastPred = 0; cur = { index: g.index, agent: g.agent, role: g.role, attempt: g.attempt, model: g.model, device: g.device, text: "", reasoning: "", status: "running" }; msg.steps.push(cur); }
+      if (g?.type === "step_start") { msg.loadingModel = null; base += lastPred; lastPred = 0; cur = { index: g.index, agent: g.agent, role: g.role, attempt: g.attempt, model: g.model, device: g.device, text: "", reasoning: "", status: "running" }; msg.steps.push(cur); open.push(cur); }
       else if (g?.type === "delta" && cur) { cur.text += g.delta; const last = cur.parts?.at(-1); if (last?.type === "text") last.text += g.delta; else (cur.parts ||= []).push({ type: "text", text: g.delta }); }
       else if (g?.type === "notice" && cur) (cur.parts ||= []).push({ type: "notice", text: g.text, level: g.level });
       else if (g?.type === "tool_start" && cur) (cur.parts ||= []).push({ type: "tool", id: g.id, name: g.name, label: g.label, args: g.args, status: "running" });
       else if (g?.type === "approval" && cur) { const s = cur.parts?.find(x => x.id === g.id); if (s) s.status = "approval"; }
       else if (g?.type === "tool_end" && cur) { const s = cur.parts?.find(x => x.id === g.id); if (s) Object.assign(s, { status: g.ok ? "ok" : "error", ok: g.ok, result: g.result, image: g.image }); }
       else if (g?.type === "reasoning" && cur) cur.reasoning += g.delta;
-      else if (g?.type === "step_end" && cur) { cur.status = "done"; cur.verdict = g.verdict; }
+      else if (g?.type === "step_end" && cur) { cur.status = "done"; cur.verdict = g.verdict; open.pop(); cur = open.at(-1) || cur; }
       else if (g?.type === "retry") msg.steps.push({ type: "retry", attempt: g.attempt });
       else if (g?.type === "done") { msg.content = g.final; msg.approved = g.approved; }
       renderLastMessage();
@@ -279,7 +281,7 @@ async function runGroup(group) {
   } finally {
     msg.steps.forEach(s => { if (s.status === "running") s.status = "stopped"; s.parts?.forEach(p => { if (p.status === "running" || p.status === "approval") p.status = "error"; }); }); delete msg.loadingModel;
     if (!msg.content) msg.content = [...msg.steps].reverse().find(s => s.text && s.role !== "validator")?.text || "";
-    await finishGenerating();
+    await finishGenerating(run);
   }
 }
 

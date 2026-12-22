@@ -166,6 +166,8 @@ async function startServer() {
     env: { ...process.env, LLM_HOME: config.homeDir, LLM_PORT: String(PORT), LLM_PARENT_PID: String(process.pid),
            PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" },
   });
+  log.on("error", e => diag(`server.log: ${e.message}`)); // disco cheio ou desmontado: sem isto o app inteiro caía
+  server.on("error", e => { diag(`não foi possível iniciar o servidor interno: ${e.message}`); server = null; });
   server.stdout.pipe(log); server.stderr.pipe(log);
   server.on("exit", code => {
     server = null;
@@ -195,7 +197,7 @@ async function restartServer(code) {
   if (Notification.isSupported()) new Notification({ title: "Arasaka Mikoshi", icon: ICON, body: tm("O servidor interno parou (código {c}). Reiniciando...", { c: code }) }).show();
   await new Promise(r => setTimeout(r, 1500));
   if (quitting) return;
-  if (await startServer()) { diag("servidor reiniciado"); for (const w of [mainWin, quickWin]) if (w && !w.isDestroyed()) w.webContents.reload(); }
+  if (await startServer()) { diag("servidor reiniciado"); for (const w of [mainWin, quickWin, jarvisWin]) if (w && !w.isDestroyed()) w.webContents.reload(); }
 }
 
 function stopServer() {
@@ -353,7 +355,7 @@ function showJarvis() {
   const [, h] = jarvisWin.getSize();
   jarvisWin.setBounds({ x: Math.round(d.x + (d.width - JARVIS_W) / 2), y: Math.round(d.y + d.height - h - 28), width: JARVIS_W, height: h });
   jarvisWin.show(); jarvisWin.focus();
-  jarvisWin.webContents.send("jarvis-show");
+  sendWhenReady(jarvisWin, "jarvis-show");
 }
 
 function hideJarvis() {
@@ -371,7 +373,12 @@ function registerHotkey(k, fn = toggleQuick) {
 // atalho de voz: abre a pergunta rápida e começa a gravar; apertar de novo envia
 function voiceShortcut() {
   if (!quickWin?.isVisible()) showQuick();
-  quickWin.webContents.send("quick-voice");
+  sendWhenReady(quickWin, "quick-voice");
+}
+// na primeira vez a janela ainda está carregando: a mensagem se perdia e o atalho parecia não funcionar
+function sendWhenReady(win, channel) {
+  const wc = win.webContents;
+  if (wc.isLoading()) wc.once("did-finish-load", () => !win.isDestroyed() && wc.send(channel)); else wc.send(channel);
 }
 // atalho do assistente de voz (Jarvis): janela flutuante que conversa por voz em qualquer lugar
 function jarvisShortcut() {
@@ -381,7 +388,7 @@ function jarvisShortcut() {
   const [, h] = jarvisWin.getSize();
   jarvisWin.setBounds({ x: Math.round(d.x + (d.width - JARVIS_W) / 2), y: Math.round(d.y + d.height - h - 28), width: JARVIS_W, height: h });
   jarvisWin.show(); jarvisWin.focus();
-  jarvisWin.webContents.send("jarvis-show");
+  sendWhenReady(jarvisWin, "jarvis-show");
 }
 
 // contexto da tela: captura o monitor onde está o mouse (sem a janela da pergunta rápida)

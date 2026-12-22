@@ -415,7 +415,7 @@ class ServerTest(unittest.TestCase):
         out = subprocess.run([_sys.executable, "-c", code], capture_output=True, text=True,
                              cwd=str(Path(__file__).resolve().parent.parent))
         self.assertEqual(out.stdout.strip(), "['Qwen3-8B-Q4_K_M.gguf', 'gemma-3-4b-it-Q4_K_M.gguf']")  # o maior leve primeiro, os que nao servem fora
-        SENT = r"[.!?…]+\s+|[.!?…]+$"  # igual ao jarvis.SENT_RE
+        SENT = r"[.!?…]+\s+|[.!?…]+$"
         try:
             self.call("/api/settings", {"jarvis_model": "", "jarvis_max_sentences": 2}, "PUT")
             ev = self.sse("/api/jarvis/ask", {"text": "oi Jarvis, tudo bem?"})

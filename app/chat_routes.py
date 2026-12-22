@@ -6,6 +6,9 @@ S.<nome>: o modulo e consultado na hora da chamada.
 import http.client
 import json
 import re
+import select
+import socket
+import threading
 import traceback
 import urllib.error
 import urllib.parse
@@ -26,6 +29,53 @@ import websearch
 import server as S  # noqa: E402  (importado pelo proprio server; usado so dentro dos metodos)
 
 
+FINISH_RE = re.compile(rb'"finish_reason"\s*:\s*"')
+
+
+class EngineStream:
+    """Resposta do motor que percebe duas coisas que o urllib escondia: o motor que caiu no meio (a resposta vinha cortada,
+    sem erro nenhum) e o cliente que clicou em Parar (o motor seguia ocupado e a proxima mensagem parecia travada)."""
+
+    def __init__(self, conn, resp, stream, gone=None):
+        self.conn_, self.resp, self.stream, self.gone = conn, resp, stream, gone or (lambda: False)
+        self.finished = False
+        self.stop = threading.Event()
+
+    def _dead(self, e=None):
+        if self.gone():
+            return ConnectionError("cliente desconectou")
+        return RuntimeError("O motor parou de responder no meio da resposta" + (f": {e}" if e else ". Veja o log em Modelos → Runtime "
+                            "e carregue o modelo de novo."))
+
+    def readline(self):
+        try:
+            line = self.resp.readline()
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise self._dead(e) from None
+        if not line and self.stream and not self.finished:
+            raise self._dead()
+        if line.startswith(b"data: [DONE]") or b'"error"' in line[:12] or line.startswith(b'data: {"error"') or FINISH_RE.search(line):
+            self.finished = True
+        return line
+
+    def read(self):
+        try:
+            return self.resp.read()
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise self._dead(e) from None
+
+    def close(self):
+        self.stop.set()
+        self.resp.close()
+        self.conn_.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
 class ChatRoutes:
     # ---- chat (stream SSE) ----
     def sse(self, obj):
@@ -37,23 +87,44 @@ class ChatRoutes:
         depois de ler o prompt inteiro). Quem chama pode fechar o socket para o motor desistir do pedido."""
         port = getattr(self, "engine_port", S.ENGINE_PORT)
         if on_sock:
-            return self._engine_call_tracked(port, payload, on_sock)
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
-                                     data=json.dumps(payload).encode("utf-8"), headers=S.ENGINE_HEADERS)
+            return self._engine_call_tracked(port, payload, on_sock, stream)
+        # sem on_sock, um vigia fecha o pedido quando o cliente sai (antes de o motor responder, nada e escrito na conexao
+        # e o Parar nao era percebido: o motor lia o prompt inteiro e so depois atendia a proxima mensagem)
+        stop, socks = threading.Event(), []
+
+        def watch():
+            while not stop.wait(0.5):
+                if self.client_gone():
+                    for s in socks:
+                        try:
+                            s.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                    return
+        threading.Thread(target=watch, daemon=True).start()
         try:
-            return urllib.request.urlopen(req, timeout=3600)
-        except urllib.error.HTTPError as e:
-            msg = e.read().decode("utf-8", "replace")
-            try:
-                msg = json.loads(msg)["error"]["message"]
-            except (ValueError, KeyError, TypeError):
-                pass
-            raise RuntimeError(msg) from None
-        except (urllib.error.URLError, OSError) as e:
-            raise RuntimeError(f"Motor nao respondeu: {e}") from None
+            up = self._engine_call_tracked(port, payload, socks.append, stream, self.client_gone)
+        except BaseException:
+            stop.set()
+            raise
+        up.stop = stop
+        return up
+
+    def client_gone(self):
+        """O cliente fechou a conexao? (sem escrever nada nela)"""
+        conn = getattr(self, "connection", None)
+        if conn is None:
+            return False
+        try:
+            r, _, _ = select.select([conn], [], [], 0)
+            return bool(r) and conn.recv(1, socket.MSG_PEEK) == b""
+        except ValueError:  # fechada, ou numero alto demais para o select
+            return conn.fileno() < 0
+        except OSError:
+            return True
 
     @staticmethod
-    def _engine_call_tracked(port, payload, on_sock):
+    def _engine_call_tracked(port, payload, on_sock, stream=True, gone=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3600)
         try:
             conn.connect()
@@ -62,6 +133,8 @@ class ChatRoutes:
             resp = conn.getresponse()
         except (OSError, http.client.HTTPException) as e:
             conn.close()
+            if gone and gone():
+                raise ConnectionError("cliente desconectou") from None
             raise RuntimeError(f"Motor nao respondeu: {e}") from None
         if resp.status >= 400:
             msg = resp.read().decode("utf-8", "replace")
@@ -71,8 +144,7 @@ class ChatRoutes:
             except (ValueError, KeyError, TypeError):
                 pass
             raise RuntimeError(msg)
-        resp.conn_ = conn  # fechado junto com a resposta (AgentRun fecha ao terminar o passo)
-        return resp
+        return EngineStream(conn, resp, stream, gone)
 
     def make_query(self, messages):
         """Pede ao proprio modelo uma consulta curta para o buscador."""
@@ -186,13 +258,16 @@ class ChatRoutes:
         if not msgs or msgs[-1].get("role") != "user":
             return self.sse_safe({"error": {"message": "Mensagem vazia."}})
         history = S.build_history(msgs[:-1], S.ENGINE_PROC.modalities)
-        # pasta de trabalho do pipe: os subagentes com a ferramenta "arquivos" leem e escrevem nela
-        pipe = None
+        # pasta de trabalho do pipe: os subagentes com a ferramenta "arquivos" leem e escrevem nela (sem pasta, nao ha arquivos)
+        s = S.load_settings()
+        chat_id = str(b.get("chat_id") or "")
+        pipe = {"confirm_writes": bool(s.get("agent_confirm_writes")),
+                "auto": agent.AgentRun.SESSION_AUTO.setdefault(chat_id, {}) if S.ID_RE.match(chat_id) else {}}
         ws = str(b.get("workspace") or "").strip()
         if ws and ws != "__mcp":
             ws = str(Path(ws).resolve())
-            if ws in S.load_settings().get("workspaces", []) and Path(ws).is_dir():
-                pipe = {"workspace": ws}
+            if ws in s.get("workspaces", []) and Path(ws).is_dir():
+                pipe["workspace"] = ws
         try:
             timings = agents.run_group(self, b.get("group_id", ""), msgs[-1], history, sampling, pipe)
             if timings:
@@ -200,7 +275,10 @@ class ChatRoutes:
         except RuntimeError as e:
             self.sse_safe({"error": {"message": str(e)}})
         except ConnectionError:
-            pass
+            pass  # o cliente saiu
+        except Exception as e:  # noqa: BLE001  (sem isto a conversa ficava sem resposta e sem explicacao)
+            traceback.print_exc()
+            self.sse_safe({"error": {"message": f"Erro interno dos agentes: {type(e).__name__}: {e}"}})
 
     # ---- Codex ----
     def run_agent(self, b):
@@ -278,14 +356,8 @@ class ChatRoutes:
     def agent_keep(self, model_rel, on=True):
         """Marca/desmarca o modelo de um subagente como 'em uso': o reaper nao o descarrega enquanto o
         modo Agentes estiver aberto (so vale para modelos extras; o principal ja fica carregado)."""
-        cur = getattr(S.ENGINE_PROC, "keep_agent", "")
-        if S.ENGINE_PROC.model == model_rel and model_rel:
-            S.ENGINE_PROC.keep_agent = ""
-            return
-        if on and model_rel and model_rel != S.ENGINE_PROC.model and (S.MODELS / model_rel).is_file():
-            S.ENGINE_PROC.keep_agent = model_rel
-        elif cur and (not on or cur == model_rel):
-            S.ENGINE_PROC.keep_agent = ""
+        keep = on and model_rel and model_rel != S.ENGINE_PROC.model and (S.MODELS / model_rel).is_file()
+        S.ENGINE_PROC.keep_agent = model_rel if keep else ""
 
     def codex_kb(self, kid):
         """Funcao de busca na base de conhecimento para o Codex (ferramenta search_knowledge)."""
@@ -546,8 +618,11 @@ class ChatRoutes:
                 self.sse({"error": {"message": str(e)}})
             except OSError:
                 pass
-        except (ConnectionError, OSError):
+        except ConnectionError:
             pass  # usuario clicou em Parar: fechar a conexao interrompe a geracao
+        except Exception as e:  # noqa: BLE001  (sem isto a resposta sumia sem explicacao)
+            traceback.print_exc()
+            self.sse_safe({"error": {"message": f"Erro interno do chat: {type(e).__name__}: {e}"}})
         finally:
             if upstream:
                 upstream.close()
