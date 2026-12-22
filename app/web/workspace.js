@@ -102,20 +102,21 @@ function paletteItems() {
   const act = (icon, label, run, hint = "") => ({ icon, label: t(label), hint, run });
   const items = [
     act("➕", "Nova conversa", () => newChat(), "Ctrl+N"),
-    ...Object.entries(MODE_NAMES).map(([k, v], i) => act(v.split(" ")[0], t("Modo") + " " + v.split(" ").slice(1).join(" "), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
+    ...Object.entries(MODE_NAMES).map(([k, v], i) => partOn(k) && act(v.split(" ")[0], t("Modo") + " " + v.split(" ").slice(1).join(" "), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
     act("🌐", S.web ? "Desligar a pesquisa na web" : "Ligar a pesquisa na web", () => setWeb(!S.web)),
     act("🧠", "Abrir Modelos", () => openModal("modelsModal")),
     act("⬇️", "Baixar modelos", () => { openModal("modelsModal"); switchTab("tabHF"); }),
-    act("📚", "Abrir RAG", () => openModal("kbModal")),
-    act("🤖", "Criar e editar agentes", () => openModal("agentsModal")),
+    partOn("rag") && act("📚", "Abrir RAG", () => openModal("kbModal")),
+    partOn("agents") && act("🤖", "Criar e editar agentes", () => openModal("agentsModal")),
     act("⚙️", "Abrir Configurações", () => openModal("settingsModal")),
+    act("🎚️", "Escolher o que carregar", () => { openModal("settingsModal"); showSettingsTab("parts"); }),
     act("💾", "Backup das conversas", () => openModal("backupModal")),
     act("▤", "Painel do sistema", () => setInspector(!$("#app").classList.contains("insp-open")), "Ctrl+I"),
     act("☰", "Mostrar/ocultar conversas", () => $("#app").classList.toggle("side-hidden"), "Ctrl+B"),
     act("⏏", "Descarregar todos os modelos", () => post("/api/unload", { all: true }).then(refreshStatus)),
     act("🩺", "Abrir relatório de diagnóstico", () => desktop?.openDiag?.()),
     act("⤓", "Exportar conversa (.md)", () => $("#exportBtn").click()),
-  ];
+  ].filter(Boolean);
   for (const m of st.models) items.push({ icon: "▶", label: t("Carregar {name}", { name: m.name }), hint: fmtSize(m.size), group: t("Modelos"),
     run: () => post("/api/load", { model: m.path }).then(() => { $("#modelSelect").value = m.path; toast(t("Carregando modelo...")); refreshStatus(); }) });
   for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: "💬", label: c.title || t("Sem título"), group: t("Conversas"),

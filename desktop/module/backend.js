@@ -210,6 +210,30 @@ exports.activate = (ctx) => {
     await bind(key, config[key]);
     return { ok: false, hotkey: config[key] };
   }
+  // Partes desligadas em Configurações → O que carregar: sem janela escondida e sem atalho global.
+  const parts = { quick: false, jarvis: false };
+  async function applyParts() {
+    let s = null;
+    try { s = JSON.parse(await ping("/api/tray") || "null")?.settings; } catch { /* servidor antigo: tudo ligado */ }
+    const want = (k) => s?.[`use_${k}`] !== false;
+    const busy = [];
+    const turnOn = async (keys) => { for (const key of keys) if (!(await bind(key, config[key]))) busy.push(prettyKey(config[key])); };
+    const turnOff = async (keys) => { for (const key of keys) { const acc = toAccelerator(config[key]); await ctx.host.unregisterHotkey(acc); bound.delete(acc); } };
+    const quickKeys = ["hotkey", "voiceHotkey", "screenHotkey"];
+    if (want("quick") !== parts.quick) {
+      parts.quick = want("quick");
+      if (parts.quick) { await openQuick(); await turnOn(quickKeys); }
+      else { await turnOff(quickKeys); if (quickOpen) await hideQuick(); } // o Hub não tem "fechar janela" aqui: fica escondida até reiniciar
+    }
+    if (want("jarvis") !== parts.jarvis) {
+      parts.jarvis = want("jarvis");
+      if (parts.jarvis) await turnOn(["jarvisHotkey"]);
+      else { await turnOff(["jarvisHotkey"]); if (jarvisOpen) await hideJarvis(); }
+    }
+    // os atalhos precisam do Hub rodando: fechar a janela só o esconde
+    ctx.host.keepAlive(parts.quick || parts.jarvis, "atalhos do Arasaka Mikoshi").catch(() => {});
+    return busy;
+  }
   ctx.host.on("hotkey", (acc) => { const key = bound.get(acc); if (key) actions[key]().catch((e) => ctx.log("atalho", e)); });
   ctx.host.on("window-blur", (name) => { if (name === "quick" && config.quickHideOnBlur && !quickPinned) hideQuick().catch(() => {}); });
   ctx.host.on("window-hide", (name) => { if (name === "quick") quickHiddenAt = Date.now(); });
@@ -223,6 +247,7 @@ exports.activate = (ctx) => {
   ctx.handle("set-screen-hotkey", (k) => setHotkey("screenHotkey", k));
   ctx.handle("set-jarvis-hotkey", (k) => setHotkey("jarvisHotkey", k));
   ctx.handle("set-option", async (key, value) => {
+    if (key === "parts") { await applyParts(); return; }
     if (key === "autoStart") return ctx.host.setStartWithWindows(!!value); // na Central, é a Central que inicia com o Windows
     if (key === "quickHideOnBlur") { config.quickHideOnBlur = !!value; saveConfig(); }
   });
@@ -258,12 +283,9 @@ exports.activate = (ctx) => {
 
   // ---------------------------------------------------------------- início
   async function afterServer() {
-    await openQuick();
-    const busy = [];
-    for (const key of Object.keys(actions)) if (!(await bind(key, config[key]))) busy.push(prettyKey(config[key]));
+    parts.quick = parts.jarvis = false; // servidor novo: registra de novo o que estiver ligado
+    const busy = await applyParts();
     if (busy.length) ctx.host.notify("Arasaka Mikoshi", `Atalho já em uso por outro programa: ${busy.join(", ")}. Troque em Configurações → App desktop.`).catch(() => {});
-    // a pergunta rápida precisa do Hub rodando: fechar a janela só o esconde
-    ctx.host.keepAlive(true, "pergunta rápida do Arasaka Mikoshi").catch(() => {});
   }
 
   (async () => {

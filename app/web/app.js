@@ -63,6 +63,7 @@ async function refreshStatus() {
   if (LANG_LOCKED) { if (lang !== LANG && !S.langSynced) { S.langSynced = true; api("/api/settings", { method: "PUT", body: { language: LANG } }).catch(() => {}); } }
   else if (lang && lang !== LANG && !S.generating) return setLanguage(lang);
   $("#hubBtn").hidden = !S.status.hub_tools;
+  applyParts();
   // aviso do motor (ex.: contexto reduzido para caber na placa), uma vez por carga
   const ntc = S.status.engine.state === "ready" ? S.status.engine.notice : "";
   if (ntc && ntc !== S.lastNotice) toast(trText(ntc), 9000);
@@ -220,6 +221,7 @@ const PLACEHOLDER = {
   agents: "Escreva o pedido para o grupo ou agente selecionado... (ex.: “uma equação do 2º grau de nível médio”)",
 };
 function setMode(mode) {
+  if (!partOn(mode)) mode = "chat";
   S.mode = mode; lsSet("mode", mode);
   $$("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("#input").placeholder = t(PLACEHOLDER[mode]);
@@ -1500,6 +1502,7 @@ function showSettingsTab(key) {
   $$(".set-tab").forEach(b => b.classList.toggle("active", b.dataset.setTab === key));
   $$(".set-pane").forEach(s => s.classList.toggle("active", s.dataset.setPane === key));
   $(".set-body").scrollTop = 0; lsSet("setTab", key);
+  if (key === "parts") loadParts();
 }
 $(".set-nav").addEventListener("click", e => { const b = e.target.closest("[data-set-tab]"); if (b) showSettingsTab(b.dataset.setTab); });
 showSettingsTab(ls("setTab", "general"));
@@ -1570,9 +1573,11 @@ window.addEventListener("hashchange", openChatFromHash);
   await openChatFromHash();
   initDesktopSettings();
   setInterval(() => {
+    if (document.hidden) return; // janela escondida na bandeja: nada para atualizar
     if (!S.generating) refreshStatus();
     if ($("#modelsModal").classList.contains("open") && $("#tabEngine").classList.contains("active")) loadLog();
     if ($("#modelsModal").classList.contains("open") && $("#tabMedia").classList.contains("active")) renderMedia();
   }, 1500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.generating) refreshStatus(); });
   $("#input").focus();
 })();

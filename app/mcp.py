@@ -590,6 +590,7 @@ class Manager:
     def __init__(self):
         self.servers = {}
         self.lock = threading.Lock()
+        self.enabled = True  # False: ferramentas MCP desligadas em "O que carregar" (nenhum servidor existe nem conecta)
 
     def sync(self, cfgs=None):
         """Aplica a configuracao: fecha servidores removidos ou alterados.
@@ -601,6 +602,8 @@ class Manager:
         if cfgs is not None:
             have = {c.get("id") for c in cfgs}
             cfgs += [b for b in builtin_servers() if b["id"] not in have]
+        if not self.enabled:
+            cfgs = []
         with self.lock:
             new = {}
             for c in cfgs:

@@ -279,12 +279,12 @@ setInterval(() => {
 }, 1000);
 ipcMain.handle("open-diag", () => { const f = DIAG_FILE(); if (!fs.existsSync(f)) fs.writeFileSync(f, ""); shell.showItemInFolder(f); });
 
-function createMain(show) {
+function createMain(show, hash = "") {
   mainWin = new BrowserWindow({ width: 1240, height: 820, minWidth: 720, minHeight: 500, show: false, title: "Arasaka Mikoshi",
     icon: ICON, backgroundColor: "#0f1014", autoHideMenuBar: true, webPreferences: prefs });
   mainWin.removeMenu();
   guardLinks(mainWin);
-  mainWin.loadURL(BASE + "/");
+  mainWin.loadURL(BASE + "/" + hash);
   watchWindow(mainWin, "principal");
   if (show) mainWin.once("ready-to-show", () => { mainWin.show(); if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); });
   mainWin.on("close", e => {
@@ -299,8 +299,9 @@ function createMain(show) {
 }
 
 function showMain(chatId) {
-  if (!mainWin) createMain(false);
-  if (chatId && /^[\w-]+$/.test(chatId)) mainWin.webContents.executeJavaScript(`location.hash = "chat=${chatId}"`).catch(() => {});
+  const chat = chatId && /^[\w-]+$/.test(chatId) ? `#chat=${chatId}` : "";
+  if (!mainWin) createMain(false, chat);
+  else if (chat) mainWin.webContents.executeJavaScript(`location.hash = "chat=${chatId}"`).catch(() => {});
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show(); mainWin.focus();
 }
@@ -317,6 +318,7 @@ function createQuick() {
 }
 
 function showQuick() {
+  if (!parts.quick) return showMain(); // desligada em "O que carregar"
   if (!quickWin) createQuick();
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const [, h] = quickWin.getSize();
@@ -437,19 +439,20 @@ let lastTrayState = "";
 async function updateTray() {
   if (!tray) return;
   let st = null;
-  try { st = JSON.parse(await ping("/api/status") || "null"); } catch {}
+  try { st = JSON.parse(await ping("/api/tray") || "null"); } catch {}
+  if (st?.settings) applyParts(st.settings);
   const e = st?.engine || { state: "offline" };
-  const name = st ? ((st.models.find(m => m.path === e.model) || {}).name || e.model) : "";
+  const name = st?.name || "";
   if (st?.settings) uiLang = st.settings.language || uiLang;
   const label = { ready: `● ${name}`, loading: tm("Carregando {name}...", { name }), stopped: tm("Nenhum modelo carregado"), error: tm("Erro no motor"), offline: tm("Servidor offline") }[e.state];
-  const sig = [label, config.autoStart, config.hotkey, updateState.status, updateState.percent, curLang()].join("|");
+  const sig = [label, config.autoStart, config.hotkey, updateState.status, updateState.percent, curLang(), parts.quick].join("|");
   if (sig === lastTrayState) return;
   lastTrayState = sig;
   tray.setToolTip("Arasaka Mikoshi - " + label);
   const lastModel = st?.settings?.last_model;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: tm("Abrir Arasaka Mikoshi"), click: () => showMain() },
-    { label: `${tm("Pergunta rápida")}\t${prettyKey(config.hotkey)}`, click: showQuick },
+    { label: `${tm("Pergunta rápida")}\t${prettyKey(config.hotkey)}`, visible: parts.quick, click: showQuick },
     { type: "separator" },
     { label, enabled: false },
     e.state === "ready" || e.state === "loading"
@@ -483,6 +486,26 @@ function post(urlPath, body = {}) {
 }
 
 // ------------------------------------------------------------------ opcoes
+// Partes do app desligadas em Configurações → O que carregar: sem janela escondida e sem atalho global.
+const parts = { quick: false, jarvis: false }; // o que está ligado agora neste processo
+function applyParts(settings) {
+  const want = k => settings?.[`use_${k}`] !== false; // servidor antigo ou sem resposta: tudo ligado, como antes
+  const busy = [];
+  const bind = (key, fn) => { if (!registerHotkey(config[key], fn)) busy.push(prettyKey(config[key])); };
+  const unbind = key => { try { globalShortcut.unregister(toAccelerator(config[key])); } catch {} };
+  if (want("quick") !== parts.quick) {
+    parts.quick = want("quick");
+    if (parts.quick) { bind("hotkey", toggleQuick); bind("voiceHotkey", voiceShortcut); bind("screenHotkey", screenShortcut); if (!quickWin) createQuick(); }
+    else { ["hotkey", "voiceHotkey", "screenHotkey"].forEach(unbind); quickWin?.destroy(); quickWin = null; quickPinned = false; }
+  }
+  if (want("jarvis") !== parts.jarvis) {
+    parts.jarvis = want("jarvis");
+    if (parts.jarvis) bind("jarvisHotkey", jarvisShortcut);
+    else { unbind("jarvisHotkey"); jarvisWin?.destroy(); jarvisWin = null; }
+  }
+  return busy;
+}
+
 function setOption(key, value) {
   config[key] = value; saveConfig();
   if (key === "autoStart") applyAutoStart();
@@ -515,7 +538,7 @@ ipcMain.handle("set-jarvis-hotkey", (_e, k) => {
   registerHotkey(config.jarvisHotkey, jarvisShortcut);
   return { ok: false, hotkey: config.jarvisHotkey };
 });
-ipcMain.handle("set-option", (_e, key, value) => { if (["autoStart", "quickHideOnBlur"].includes(key)) setOption(key, !!value); });
+ipcMain.handle("set-option", (_e, key, value) => { if (key === "parts") { lastTrayState = ""; return updateTray(); } if (["autoStart", "quickHideOnBlur"].includes(key)) setOption(key, !!value); });
 ipcMain.handle("choose-home", async () => {
   const dir = await askHomeDir(false);
   if (!dir || dir === config.homeDir) return null;
@@ -745,21 +768,20 @@ app.whenReady().then(async () => {
 
   tray = new Tray(nativeImage.createFromPath(TRAY_ICON));
   tray.on("click", () => showMain());
+  let settings = null;
+  try { settings = JSON.parse(await ping("/api/tray") || "null")?.settings; } catch {}
+  const busy = applyParts(settings);
   updateTray(); setInterval(updateTray, 4000);
 
-  if (!registerHotkey(config.hotkey)) {
+  if (busy.includes(prettyKey(config.hotkey))) {
     dialog.showMessageBox({ type: "warning", title: "Arasaka Mikoshi", message: tm("O atalho {k} já está em uso por outro programa.", { k: prettyKey(config.hotkey) }),
       detail: tm("Escolha outro em Configurações → App desktop.") });
   }
-  registerHotkey(config.voiceHotkey, voiceShortcut);
-  registerHotkey(config.screenHotkey, screenShortcut);
-  registerHotkey(config.jarvisHotkey, jarvisShortcut);
   diag(`app iniciado (versão ${app.getVersion()})`);
-  createQuick();
   initUpdater();
   setTimeout(offerShortcuts, 2500);
   const hidden = process.argv.includes("--hidden");
-  createMain(!hidden);
+  if (!hidden) createMain(true); // aberto com o Windows: a janela só é criada quando alguém abrir o app
   if (process.argv.includes("--quick")) showQuick();
 });
 

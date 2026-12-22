@@ -6,6 +6,7 @@
 <title>Arasaka Mikoshi</title>
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="parts.css">
 </head>
 <body>
 <div id="app">
@@ -13,16 +14,16 @@
     <div class="rail-logo" title="Arasaka Mikoshi · Arasaka"><img class="logo" src="logo.png" alt=""></div>
     <div class="rail-group" id="modes">
       <button data-mode="chat" title="Conversa normal (Ctrl+1)"><span class="ri">💬</span><span class="rl">Chat</span></button>
-      <button data-mode="codex" title="Agente que cria e edita arquivos numa pasta liberada (Ctrl+2)"><span class="ri">🛠️</span><span class="rl">Codex</span></button>
-      <button data-mode="image" title="Gerar imagens a partir de uma descrição (Ctrl+3)"><span class="ri">🎨</span><span class="rl">Imagem</span></button>
-      <button data-mode="agents" title="Subagentes e pipes: agentes com ferramentas que trabalham juntos (Ctrl+4)"><span class="ri">👥</span><span class="rl">Agentes</span></button>
+      <button data-mode="codex" data-part="codex" title="Agente que cria e edita arquivos numa pasta liberada (Ctrl+2)"><span class="ri">🛠️</span><span class="rl">Codex</span></button>
+      <button data-mode="image" data-part="image" title="Gerar imagens a partir de uma descrição (Ctrl+3)"><span class="ri">🎨</span><span class="rl">Imagem</span></button>
+      <button data-mode="agents" data-part="agents" title="Subagentes e pipes: agentes com ferramentas que trabalham juntos (Ctrl+4)"><span class="ri">👥</span><span class="rl">Agentes</span></button>
     </div>
     <div class="rail-sep"></div>
     <div class="rail-group">
-      <button data-open="kbModal" title="RAG: respostas com base nos seus documentos (Chat, Codex e agentes)"><span class="ri">📚</span><span class="rl">RAG</span></button>
+      <button data-open="kbModal" data-part="rag" title="RAG: respostas com base nos seus documentos (Chat, Codex e agentes)"><span class="ri">📚</span><span class="rl">RAG</span></button>
       <button data-open="modelsModal" title="Modelos, runtime e mídia"><span class="ri">🧠</span><span class="rl">Modelos</span></button>
-      <button id="studioBtn" title="Fine-tuning: treine a sua própria IA (LoRA / QLoRA)"><span class="ri">🧪</span><span class="rl">Fine-tune</span></button>
-      <button id="spritesBtn" title="Sprites: pixel art e folhas de sprites com IA local, direto para o Arasaka Construct"><span class="ri">👾</span><span class="rl">Sprites</span></button>
+      <button id="studioBtn" data-part="finetune" title="Fine-tuning: treine a sua própria IA (LoRA / QLoRA)"><span class="ri">🧪</span><span class="rl">Fine-tune</span></button>
+      <button id="spritesBtn" data-part="sprites" title="Sprites: pixel art e folhas de sprites com IA local, direto para o Arasaka Construct"><span class="ri">👾</span><span class="rl">Sprites</span></button>
     </div>
     <div class="spacer"></div>
     <div class="rail-group">
@@ -43,7 +44,7 @@
       <button id="loadBtn" class="btn primary">Carregar</button>
       <span id="statusPill" class="pill">—</span>
       <div class="spacer"></div>
-      <button id="constructChip" class="construct-chip" hidden title="Arasaka Construct (MCP): clique para ver a conexão"></button>
+      <button id="constructChip" data-part="mcp" class="construct-chip" hidden title="Arasaka Construct (MCP): clique para ver a conexão"></button>
       <button id="gpuChip" class="gpu-chip" title="Memória da placa de vídeo em uso (medida real). Clique para ver o painel do sistema."></button>
       <button id="paletteTop" class="kbd-btn" title="Paleta de comandos">⌘ <span>Ações</span> <kbd>Ctrl K</kbd></button>
       <button id="exportBtn" class="icon-btn" title="Exportar conversa (.md)">⤓</button>
@@ -76,7 +77,7 @@
             </select>
           </div>
           <div class="spacer"></div>
-          <select id="kbSelect" class="input small-input kb-select" title="Responder com base nos seus documentos (RAG)"></select>
+          <select id="kbSelect" data-part="rag" class="input small-input kb-select" title="Responder com base nos seus documentos (RAG)"></select>
           <button id="hubBtn" class="web-toggle" title="Deixar a IA usar os outros módulos da Arasaka Central (criar macros, ler o hardware...)" hidden>🧩 Módulos</button>
           <button id="webBtn" class="web-toggle" title="Pesquisar na web antes de responder">🌐 Web</button>
         </div>
@@ -237,12 +238,13 @@
     <form id="settingsForm" class="settings-layout">
       <nav class="set-nav">
         <button type="button" class="set-tab active" data-set-tab="general"><span>🖥️</span> Geral</button>
-        <button type="button" class="set-tab" data-set-tab="quick"><span>⚡</span> Pergunta rápida</button>
-        <button type="button" class="set-tab" data-set-tab="jarvis"><span>🎙️</span> Assistente de voz</button>
+        <button type="button" class="set-tab" data-set-tab="parts"><span>🎚️</span> O que carregar</button>
+        <button type="button" class="set-tab" data-part="quick" data-set-tab="quick"><span>⚡</span> Pergunta rápida</button>
+        <button type="button" class="set-tab" data-part="jarvis" data-set-tab="jarvis"><span>🎙️</span> Assistente de voz</button>
         <button type="button" class="set-tab" data-set-tab="chat"><span>💬</span> Conversa</button>
         <button type="button" class="set-tab" data-set-tab="engine"><span>🧠</span> Modelo e runtime</button>
-        <button type="button" class="set-tab" data-set-tab="codex"><span>🛠️</span> Codex</button>
-        <button type="button" class="set-tab" data-set-tab="mcp"><span>🔌</span> Ferramentas MCP</button>
+        <button type="button" class="set-tab" data-part="codex" data-set-tab="codex"><span>🛠️</span> Codex</button>
+        <button type="button" class="set-tab" data-part="mcp" data-set-tab="mcp"><span>🔌</span> Ferramentas MCP</button>
         <button type="button" class="set-tab" data-set-tab="media"><span>🎨</span> Áudio e imagem</button>
         <button type="button" class="set-tab" data-set-tab="web"><span>🌐</span> Pesquisa na web</button>
         <button type="button" class="set-tab" data-set-tab="api"><span>🔗</span> Integrações</button>
@@ -277,6 +279,11 @@
             </label></div>
           <div class="set-group"><h4>Contador de tokens</h4>
           <div class="row between"><span id="statsSummary" class="muted"></span><button type="button" class="btn small" id="resetStats">Zerar contador</button></div></div>
+        </section>
+        <section class="set-pane" data-set-pane="parts">
+          <div class="set-title"><h3>O que carregar</h3><p class="muted">Desligue o que você não usa: a parte some da tela, não carrega modelo e não deixa nada rodando. Seus dados ficam guardados e tudo volta ao ligar de novo. As mudanças valem na hora, sem Salvar.</p></div>
+          <div class="row"><button type="button" class="btn small" data-parts-preset="min">Só o chat</button><button type="button" class="btn small" data-parts-preset="all">Ligar tudo</button></div>
+          <div id="partsList" class="parts-list"></div>
         </section>
         <section class="set-pane" data-set-pane="quick">
           <div class="set-title"><h3>Pergunta rápida</h3><p class="muted">A janelinha que abre por atalho em qualquer lugar do Windows.</p></div>
@@ -654,6 +661,7 @@
 <script src="agents.js"></script>
 <script src="features.js"></script>
 <script src="mcp.js"></script>
+<script src="parts.js"></script>
 <script src="app.js"></script>
 <script src="workspace.js"></script>
 <script src="studio.js"></script>

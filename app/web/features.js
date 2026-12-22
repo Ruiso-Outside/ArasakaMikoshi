@@ -92,7 +92,7 @@ async function loadKbs() {
   try { const r = await api("/api/kb"); KB.list = r.bases; KB.embed = r.embed_model; } catch { return; }
   renderKbSelect();
   if ($("#kbModal").classList.contains("open")) renderKb();
-  if (!KB.busy) { const p = KB.list.find(k => k.pending_pdfs && k.status !== "indexando"); if (p) processPendingPdfs(p.id); }
+  if (!KB.busy && partOn("rag")) { const p = KB.list.find(k => k.pending_pdfs && k.status !== "indexando"); if (p) processPendingPdfs(p.id); }
 }
 function renderKbSelect() {
   const sel = $("#kbSelect"); const cur = ls("kb", "");

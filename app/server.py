@@ -42,6 +42,7 @@ import rea
 import catalog
 import media
 import nettls
+import parts
 import promptcache
 import sprites
 import strata
@@ -115,6 +116,7 @@ DEFAULT_SETTINGS = {
     "jarvis_instructions": "",  # instrucoes extras da personalidade do assistente ("")
     "jarvis_max_sentences": 3,  # maximo de frases por resposta falada (0 = sem limite)
     "vram_guard": True,
+    "main_idle_minutes": 0,  # o modelo principal sai da memoria apos X min parado e volta sozinho no pedido seguinte (0 = nunca)
     "rea_codex": True,
     "mode_models": {},  # modelo predefinido de cada modo: {"chat": ..., "codex": ..., "agents": ...} ("" = o carregado)
     "mode_switch": True,
@@ -147,6 +149,7 @@ DEFAULT_SETTINGS = {
     "image_offload": True,
     "image_enhance": True,
     "image_unload_llm": False,
+    **parts.DEFAULTS,  # use_<parte>: o que o app carrega (parts.py)
 }
 SECRETS = ("hf_token", "google_api_key", "api_key")
 
@@ -491,10 +494,28 @@ def vram_guard():
     diag_log(f"PROTEÇÃO DE VRAM: descarreguei {what}")
 
 
+_seen = {"at": time.time()}  # ultima vez que uma tela pediu o status
+_wake = threading.Event()
+
+
+def screen_seen():
+    """Uma tela aberta pediu o status: volta a medir a placa logo se a medicao estava parada."""
+    idle = time.time() - _seen["at"] > 30
+    _seen["at"] = time.time()
+    if idle:
+        _wake.set()
+
+
+def diag_needed():
+    """So vale abrir o nvidia-smi com uma tela aberta ou com algum modelo carregado."""
+    engines = [ENGINE_PROC, *list(POOL.extra.values())]
+    return time.time() - _seen["at"] <= 30 or any(e.state in ("ready", "loading") for e in engines)
+
+
 def diag_sampler():
     diag_log(f"servidor iniciado | GPU: {GPU.get('name', '-')} {GPU.get('vram_mb', 0)} MB")
     while True:
-        g = gpu_sample()
+        g = gpu_sample() if diag_needed() else None
         if g:
             used, total, util = g
             DIAG.update(vram_used=used, vram_total=total, gpu_util=util, at=time.time())
@@ -509,7 +530,8 @@ def diag_sampler():
             DIAG["full_count"] = DIAG["full_count"] + 1 if full else 0
             if full and DIAG["full_count"] >= 2 and load_settings().get("vram_guard", True):
                 vram_guard()
-        time.sleep(20)
+        _wake.wait(20)
+        _wake.clear()
 
 
 def ram_info():
@@ -547,6 +569,23 @@ def installed_backends():
                 ver = (d / "version.txt").read_text("utf-8").strip() if (d / "version.txt").exists() else ""
                 found[b] = {"exe": str(exe), "version": ver}
     return found
+
+
+_engine_help = {}  # (programa, data) -> texto do --help
+
+
+def engine_supports(exe, flag):
+    """O llama-server instalado conhece esta opcao? (uma versao antiga nao abre com uma opcao desconhecida)"""
+    try:
+        key = (exe, os.stat(exe).st_mtime_ns)
+        if key not in _engine_help:
+            env = {**os.environ, "LD_LIBRARY_PATH": str(Path(exe).parent)} if os.name != "nt" else None
+            r = subprocess.run([exe, "--help"], capture_output=True, timeout=20, cwd=str(Path(exe).parent), env=env,
+                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _engine_help[key] = (r.stdout + r.stderr).decode("utf-8", "replace")
+        return flag in _engine_help[key]
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def install_engine(task, backend):
@@ -784,6 +823,9 @@ class EngineProcess:
             cmd += ["-ub", str(int(s["ubatch"])), "-b", str(max(2048, int(s["ubatch"])))]
         if ngl == "auto" and backend != "cpu" and ctx is None and not embed:
             self.notice = " ".join(filter(None, [self.notice, vram_notice(model_rel, int(s["ctx_size"]), kv_type)]))
+        idle = int(s.get("main_idle_minutes") or 0)
+        if idle > 0 and self is ENGINE_PROC and engine_supports(backs[backend]["exe"], "--sleep-idle-seconds"):
+            cmd += ["--sleep-idle-seconds", str(idle * 60)]  # os extras saem pelo _reaper
         if on_cpu:
             cmd += ["--device", "none"]  # CPU e RAM apenas, sem tocar na GPU
         if embed:
@@ -928,6 +970,14 @@ class EngineProcess:
             self.state = "error"
             self.error = "O motor fechou. Ultimas linhas do log:\n" + "\n".join(tail)
 
+    def sleeping(self):
+        """O motor soltou o modelo da memoria por ficar parado (main_idle_minutes)? Perguntar nao o acorda."""
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}/props", headers=ENGINE_HEADERS), timeout=2) as r:
+                return bool(json.loads(r.read().decode("utf-8")).get("is_sleeping"))
+        except (OSError, ValueError):
+            return False
+
     def _read_props(self):
         try:
             with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}/props", headers=ENGINE_HEADERS), timeout=3) as r:
@@ -976,6 +1026,7 @@ class EnginePool:
 
     def __init__(self):
         self.extra = {}  # caminho do modelo -> EngineProcess
+        self.released = set()  # descarregados pelo usuario: so voltam quando forem usados de novo
         self.lock = threading.Lock()
         threading.Thread(target=self._reaper, daemon=True).start()
 
@@ -1015,12 +1066,7 @@ class EnginePool:
         """Modelos que ficam sempre carregados: o da pergunta rapida, o do assistente de voz e o do agente
         sendo usado agora ("" se nenhum)."""
         s = load_settings()
-        kept = []
-        if s.get("quick_model") and s.get("quick_keep_loaded"):
-            kept.append(s["quick_model"])
-        jm = jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]
-        if jm and s.get("jarvis_keep_loaded") and jm not in kept:
-            kept.append(jm)
+        kept = list(dict.fromkeys(m for m in (quick_kept(s), jarvis_kept(s)) if m))
         ka = getattr(ENGINE_PROC, "keep_agent", "")
         if ka and ka not in kept:
             kept.append(ka)
@@ -1052,7 +1098,7 @@ class EnginePool:
         """Carrega o modelo do assistente de voz em segundo plano (se houver e ainda nao estiver carregado)."""
         s = load_settings()
         model = jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]
-        if not model or getattr(self, "_jarvis_loading", False):
+        if not model or not parts.on(s, "jarvis") or getattr(self, "_jarvis_loading", False):
             return
         if not (MODELS / model).is_file() or not installed_backends():
             return
@@ -1066,6 +1112,8 @@ class EnginePool:
                     break
                 time.sleep(0.5)
             try:
+                if self._jarvis_cancel:  # desligado ou descarregado enquanto esperava o principal
+                    return
                 self.release(self.acquire(model, s, None, jarvis_device(s)))
             except (RuntimeError, ValueError, OSError) as e:
                 if not self._jarvis_cancel:  # descarregado de proposito no meio da carga: nao e erro
@@ -1119,6 +1167,7 @@ class EnginePool:
         """Garante o modelo pronto e devolve o motor (o principal se model_rel for vazio ou igual a ele).
         device: 'auto' (GPU se couber, senao CPU), 'gpu' ou 'cpu'."""
         device = device if device in ("gpu", "cpu") else "auto"
+        self.released.discard(model_rel)
         if not model_rel or (model_rel == ENGINE_PROC.model and device in ("auto", ENGINE_PROC.device)):
             eng = ENGINE_PROC
             if not model_rel and eng.state != "ready":
@@ -1178,6 +1227,31 @@ class EnginePool:
                 if e:
                     e.stop()
 
+    def release_by_user(self, model_rel=None):
+        """O usuario descarregou (um modelo ou todos): para e nao deixa o _reaper carregar de novo sozinho."""
+        self.released.update([model_rel] if model_rel else [m for m, _ in list(self.extra)] + self.kept_model())
+        self.stop(model_rel)
+
+    def reload_part(self, key):
+        """A parte foi ligada de novo: carrega o modelo dela, esperando sair uma carga que acabou de ser cancelada."""
+        def run():
+            for _ in range(100):
+                if not getattr(self, f"_{key}_loading", False):
+                    break
+                time.sleep(0.1)
+            getattr(self, f"load_{key}")()
+        threading.Thread(target=run, daemon=True).start()
+
+    def drop_part(self, key, model_rel):
+        """A parte foi desligada: descarrega o modelo dela, a menos que outra parte precise dele ou o esteja usando."""
+        # quem carrega em segundo plano tambem conta como uso (as duas partes podem dividir o mesmo modelo)
+        loading = getattr(self, "_quick_loading", False) or getattr(self, "_jarvis_loading", False)
+        setattr(self, f"_{key}_cancel", True)
+        if not model_rel or model_rel in self.kept_model():
+            return
+        if loading or not any(e.busy for (m, _), e in list(self.extra.items()) if m == model_rel):
+            self.stop(model_rel)
+
     def stop(self, model_rel=None):
         with self.lock:
             for key in [k for k in list(self.extra) if not model_rel or k[0] == model_rel]:
@@ -1210,7 +1284,7 @@ class EnginePool:
         """Carrega o modelo da pergunta rapida em segundo plano (se houver um e ainda nao estiver carregado)."""
         s = load_settings()
         model = s.get("quick_model", "")
-        if not model or getattr(self, "_quick_loading", False):
+        if not model or not parts.on(s, "quick") or getattr(self, "_quick_loading", False):
             return
         if not (MODELS / model).is_file() or not installed_backends():
             return
@@ -1224,6 +1298,8 @@ class EnginePool:
                     break
                 time.sleep(0.5)
             try:
+                if self._quick_cancel:  # desligado ou descarregado enquanto esperava o principal
+                    return
                 self.release(self.acquire(model, s, None, quick_device(s)))
             except (RuntimeError, ValueError, OSError) as e:
                 if not self._quick_cancel:  # descarregado de proposito no meio da carga: nao e erro
@@ -1236,9 +1312,10 @@ class EnginePool:
         while True:
             time.sleep(30)
             s = load_settings()
-            if self.kept_model() and not getattr(self, "quick_error", ""):
+            qk, jk = quick_kept(s), jarvis_kept(s)
+            if qk and qk not in self.released and not getattr(self, "quick_error", ""):
                 self.load_quick()  # volta a carregar se foi descarregado (ex.: para abrir espaco ao principal)
-            if (jarvis_model(s) or (jarvis.light_models(list_models()) or [""])[0]) and s.get("jarvis_keep_loaded") and not getattr(self, "jarvis_error", ""):
+            if jk and jk not in self.released and not getattr(self, "jarvis_error", ""):
                 self.load_jarvis()  # idem para o assistente de voz
             # download automatico do modelo leve terminou: o reaper dos extras ja carrega o assistente
             # (kept_model -> load_jarvis), pois jarvis_model cai no quick_model quando este existe
@@ -1247,7 +1324,7 @@ class EnginePool:
             limit = int(s.get("extra_idle_minutes") or 0) * 60
             ka = getattr(ENGINE_PROC, "keep_agent", "")
             kept = self.kept_model() + ([ka] if ka else [])
-            jm = jarvis_model(s)
+            jm = jarvis.auto_pick(s, list_models()) if self.extra and parts.on(s, "jarvis") else ""
             with self.lock:
                 for key, e in list(self.extra.items()):
                     if e.busy or key[0] in kept:
@@ -1273,6 +1350,17 @@ def jarvis_model(s=None):
 def jarvis_device(s):
     """Onde roda o modelo do assistente de voz: GPU, a menos que o usuario escolha CPU."""
     return "cpu" if s.get("jarvis_device") == "cpu" else "gpu"
+
+
+def quick_kept(s):
+    """Modelo da pergunta rapida que fica sempre carregado ("" se nenhum)."""
+    return s.get("quick_model", "") if parts.on(s, "quick") and s.get("quick_keep_loaded") else ""
+
+
+def jarvis_kept(s):
+    """Modelo do assistente de voz que fica sempre carregado ("" se nenhum). So um modelo que a pessoa escolheu: o
+    automatico (o leve que estiver baixado) carrega no primeiro uso, senao ocuparia a placa de quem nunca usou o assistente."""
+    return jarvis_model(s) if parts.on(s, "jarvis") and s.get("jarvis_keep_loaded") else ""
 
 
 class _PoolLease:
@@ -2156,6 +2244,9 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
             return self.handle_restore(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
         try:
             b = self.body()
+            off = parts.blocked(p, load_settings())
+            if off:
+                return self.send_json({"error": off}, 409)
             route = routes.POST_ROUTES.get(p)  # rotas exatas: tabela no fim da classe
             if route:
                 return route(self, p, b)
@@ -2177,6 +2268,9 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
             b = self.body()
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
+        off = parts.blocked(p, load_settings())
+        if off:
+            return self.send_json({"error": off}, 409)
         if p == "/api/agents":
             return self.send_json(agents.save(b))
         if p == "/api/mcp":
@@ -2201,7 +2295,11 @@ class Handler(routes.ApiRoutes, media_routes.MediaRoutes, chat_routes.ChatRoutes
             if b.get("api_require_key") and not load_settings().get("api_key"):
                 import secrets
                 b["api_key"] = "pk-" + secrets.token_urlsafe(24)
+            old = load_settings()
+            if b.get("use_finetune") is False and train.active():
+                return self.send_json({"error": "Há um treino em andamento. Pare o treino antes de desligar o fine-tuning."}, 409)
             saved = save_settings(b)
+            apply_parts(old, saved)
             if any(k.startswith("api_") for k in b):
                 gateway.GATEWAY.apply()  # liga, desliga ou muda a porta da API local
             return self.send_json(masked(saved))
@@ -2377,18 +2475,74 @@ def jarvis_greet():
     return jarvis.jarvis_greeting(s) if s.get("jarvis_greet", True) else ""
 
 
+def apply_parts(old, new):
+    """Liga ou desliga na hora as partes do app que mudaram nas configuracoes."""
+    changed = {k: parts.on(new, k) for k in parts.PARTS if parts.on(old, k) != parts.on(new, k)}
+    if "quick" in changed:
+        if not changed["quick"]:
+            POOL.drop_part("quick", new.get("quick_model", ""))
+        elif quick_kept(new):
+            POOL.released.discard(new["quick_model"])
+            POOL.quick_error = ""
+            POOL.reload_part("quick")
+    if "jarvis" in changed:
+        if not changed["jarvis"]:
+            POOL.drop_part("jarvis", jarvis.auto_pick(new, list_models()))
+        elif jarvis_kept(new):
+            POOL.released.discard(jarvis_model(new))
+            POOL.jarvis_error = ""
+            POOL.reload_part("jarvis")
+    if changed.get("rag") is False:
+        ep = media.embed_model_path()
+        if ep:
+            POOL.drop_part("rag", ep.relative_to(MODELS).as_posix())
+    if "mcp" in changed:
+        mcp.MANAGER.enabled = changed["mcp"]
+        if not changed["mcp"]:
+            threading.Thread(target=mcp.MANAGER.sync, daemon=True).start()  # fechar os programas pode demorar
+        elif os.environ.get("MIKOSHI_NO_CONSTRUCT") != "1":
+            connect_construct_later(0)
+
+
+def parts_status():
+    """O que cada parte tem aberto agora: [{kind: model | program | api | train, name, gb, device}]."""
+    s = load_settings()
+    alive = ("ready", "loading")
+
+    def model(rel):
+        engines = [ENGINE_PROC, *list(POOL.extra.values())]
+        return [{"kind": "model", "name": model_display(e.model), "device": e.device, "loading": e.state == "loading",
+                 "gb": round(model_bytes(e.model) / 2 ** 30, 1), "shared": e is ENGINE_PROC}
+                for e in engines if rel and e.model == rel and e.state in alive]
+    ep = media.embed_model_path()
+    act = train.active()
+    now = {"quick": model(s.get("quick_model", "")), "jarvis": model(jarvis.auto_pick(s, list_models())),
+           "rag": model(ep.relative_to(MODELS).as_posix() if ep else ""),
+           "mcp": [{"kind": "program", "name": x.cfg["name"]} for x in list(mcp.MANAGER.servers.values()) if x.state == "pronto"],
+           "finetune": [{"kind": "train", "name": act.id}] if act else []}
+    out = {k: {"on": parts.on(s, k), "now": now.get(k, []) if parts.on(s, k) else []} for k in parts.PARTS}
+    out["api"] = {"on": bool(s.get("api_enabled")), "now": [{"kind": "api", "name": str(gateway.GATEWAY.port)}] if gateway.GATEWAY.httpd else []}
+    main = model(ENGINE_PROC.model)
+    if main and int(s.get("main_idle_minutes") or 0) > 0 and ENGINE_PROC.state == "ready":
+        main[0]["sleeping"] = ENGINE_PROC.sleeping()
+    return {"parts": out, "main": main,
+            "kept": {"quick": bool(s.get("quick_model")), "jarvis": bool(jarvis_model(s))}}  # tem modelo escolhido para manter
+
+
 def auto_load():
     s = load_settings()
-    if (s.get("quick_keep_loaded") and s.get("quick_model")) or (jarvis_model(s) and s.get("jarvis_keep_loaded")) or \
-            (s.get("jarvis_keep_loaded") and jarvis.light_models(list_models())):
+    if quick_kept(s) or jarvis_kept(s):
         def later():
             for _ in range(240):  # espera o principal terminar de carregar (ele tem prioridade na VRAM)
                 if ENGINE_PROC.state != "loading":
                     break
                 time.sleep(0.5)
             time.sleep(2)
-            POOL.load_quick()
-            POOL.load_jarvis()
+            now = load_settings()  # pode ter mudado enquanto o principal carregava
+            if quick_kept(now):
+                POOL.load_quick()
+            if jarvis_kept(now):
+                POOL.load_jarvis()
         threading.Thread(target=later, daemon=True).start()
     if s.get("auto_load") and s.get("last_model") and installed_backends() and (MODELS / s["last_model"]).is_file():
         try:
@@ -2408,7 +2562,8 @@ def main():
     threading.Thread(target=auto_load, daemon=True).start()
     threading.Thread(target=cleanup_checkpoints, daemon=True).start()
     threading.Thread(target=diag_sampler, daemon=True).start()
-    if os.environ.get("MIKOSHI_NO_CONSTRUCT") != "1":
+    mcp.MANAGER.enabled = parts.on(load_settings(), "mcp")
+    if mcp.MANAGER.enabled and os.environ.get("MIKOSHI_NO_CONSTRUCT") != "1":
         connect_construct_later()
     configure_train()
     gateway.GATEWAY.configure(sys.modules[__name__])

@@ -24,6 +24,7 @@ import gateway
 import rea
 import catalog
 import media
+import parts
 import sprites
 import strata
 
@@ -36,9 +37,20 @@ class _JarvisCut(Exception):
 
 class ApiRoutes:
     # ---- rotas exatas (tabelas GET_ROUTES e POST_ROUTES, logo abaixo da classe) ----
+    def get_api_tray(self, p, q):
+        """O minimo para a bandeja, que pergunta a cada poucos segundos: sem ler a pasta de modelos nem as conversas."""
+        s = S.load_settings()
+        e = S.ENGINE_PROC.status()
+        return self.send_json({"engine": {"state": e["state"], "model": e["model"]}, "name": S.model_display(e["model"]) if e["model"] else "",
+                               "settings": {k: s.get(k) for k in ("language", "last_model", *parts.DEFAULTS)}})
+
+    def get_api_parts(self, p, q):
+        return self.send_json(S.parts_status())
+
     def get_api_status(self, p, q):
+        S.screen_seen()
         return self.send_json({"engine": S.ENGINE_PROC.status() | {"device": S.ENGINE_PROC.device}, "extras": S.POOL.status(),
-                               "hub_tools": bool(mcp.hub_server()),
+                               "hub_tools": mcp.MANAGER.enabled and bool(mcp.hub_server()),
                                "memory": S.POOL.memory(), "backends": S.installed_backends(), "os": "windows" if os.name == "nt" else "linux", "quick": S.POOL.quick_status(),
                                "jarvis": S.POOL.jarvis_status(),
                                "gpu_live": {k: S.DIAG[k] for k in ("vram_used", "vram_total", "gpu_util", "guard")} | {"full": bool(S.DIAG["full_since"])},
@@ -177,7 +189,11 @@ class ApiRoutes:
 
     def post_api_agent(self, p, b):
         """Rota unificada do modo Agentes: Codex (com workspace) ou um pipe/subagente (com group_id)."""
-        if b.get("group_id") and not b.get("workspace"):
+        group = b.get("group_id") and not b.get("workspace")
+        key = "agents" if group else "codex"
+        if not parts.on(S.load_settings(), key):
+            return self.send_json({"error": parts.off_text(key)}, 409)
+        if group:
             return self.run_group(b)
         return self.run_agent(b)
 
@@ -506,11 +522,11 @@ class ApiRoutes:
 
     def post_api_unload(self, p, b):
         if b.get("extra"):
-            S.POOL.stop(None if b["extra"] == "all" else b["extra"])
+            S.POOL.release_by_user(None if b["extra"] == "all" else b["extra"])
         else:
             S.ENGINE_PROC.stop()
             if b.get("all"):
-                S.POOL.stop()
+                S.POOL.release_by_user()
         return self.send_json({"ok": True})
 
     def post_api_engine_install(self, p, b):
@@ -580,6 +596,8 @@ class ApiRoutes:
 
 GET_ROUTES = {
     "/api/status": ApiRoutes.get_api_status,
+    "/api/tray": ApiRoutes.get_api_tray,
+    "/api/parts": ApiRoutes.get_api_parts,
     "/api/train/status": ApiRoutes.get_api_train_status,
     "/api/train/examples": ApiRoutes.get_api_train_examples,
     "/api/train/run": ApiRoutes.get_api_train_run,

@@ -145,6 +145,19 @@ async function main() {
   await waitFor(() => js(`!S.generating && S.chat.messages.length === 6 && /resultados=</.test(S.chat.messages.at(-1).content)`), "o Codex responder depois de Parar");
   step("Codex: Parar, Destravar e a mensagem seguinte funcionam");
 
+  // O que carregar: desligar o Codex tira o botão da tela e sai do modo; ligar traz de volta
+  const shown = sel => js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).display !== "none"`);
+  await js(`document.querySelector('[data-open="settingsModal"]').click(); showSettingsTab("parts")`);
+  await waitFor(() => js(`!!document.querySelector('[data-part-switch="codex"]')`), "a lista de O que carregar aparecer");
+  await js(`document.querySelector('[data-part-switch="codex"]').click()`);
+  await waitFor(async () => !(await shown('#modes [data-mode="codex"]')) && await js(`S.mode === "chat"`), "o Codex sumir e o modo voltar ao Chat");
+  await js(`document.querySelector('[data-parts-preset="min"]').click()`);
+  await waitFor(async () => !(await shown("#studioBtn")) && !(await shown('[data-set-tab="jarvis"]')), "Só o chat esconder o resto");
+  if (!(await shown('#modes [data-mode="chat"]'))) fail("o Chat sumiu");
+  await js(`document.querySelector('[data-parts-preset="all"]').click()`);
+  await waitFor(async () => await shown('#modes [data-mode="codex"]') && await shown("#studioBtn"), "Ligar tudo trazer as partes de volta");
+  step("O que carregar: desliga e liga as partes na hora");
+
   if (errors.length) fail("erros de JavaScript na página:\n" + errors.join("\n"));
   step("sem erros de JavaScript");
 }
