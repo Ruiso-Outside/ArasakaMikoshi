@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 import train
 import media
+import parts
 import sprites
 
 import server as S  # noqa: E402  (importado pelo proprio server; usado so dentro dos metodos)
@@ -230,6 +231,8 @@ class MediaRoutes:
             msg = self.body()
         except ValueError:
             return self.send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "JSON inválido"}}, 400)
+        if not parts.on(S.load_settings(), "sprites"):
+            return self.send_json({"error": parts.off_text("sprites")}, 409)
 
         def gen_for(key):
             gen = self.sprite_gen(None, key)

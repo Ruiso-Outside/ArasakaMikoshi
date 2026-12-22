@@ -19,6 +19,7 @@ import ctxfit
 import kb
 import mcp
 import media
+import parts
 import promptcache
 import websearch
 
@@ -231,7 +232,7 @@ class ChatRoutes:
             history = S.build_history(msgs, S.ENGINE_PROC.modalities, agent_mode=True,
                                       budget=promptcache.budget(S.ENGINE_PROC.n_ctx))
         s["_n_ctx"] = S.ENGINE_PROC.n_ctx
-        image_fn = self.image_for_agent if (media.find_exe("sd", media.SD_EXE)
+        image_fn = self.image_for_agent if (parts.on(s, "image") and media.find_exe("sd", media.SD_EXE)
                                             and media.preset_installed(s.get("image_preset") or "z-image-turbo")) else None
         s["_reply_rule"] = S.reply_rule(s)
         S.apply_model_sampling(sampling, S.ENGINE_PROC.model)
@@ -288,7 +289,7 @@ class ChatRoutes:
 
     def codex_kb(self, kid):
         """Funcao de busca na base de conhecimento para o Codex (ferramenta search_knowledge)."""
-        if not kid:
+        if not kid or not parts.on(S.load_settings(), "rag"):
             return None, ""
         try:
             meta = kb.load_meta(kid)
@@ -355,6 +356,8 @@ class ChatRoutes:
 
     def kb_augment(self, messages, kid):
         """Busca na base de conhecimento os trechos mais parecidos com a pergunta e os junta à mensagem."""
+        if not parts.on(S.load_settings(), "rag"):
+            return messages
         try:
             meta = kb.load_meta(kid)
         except (ValueError, OSError):

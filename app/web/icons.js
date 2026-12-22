@@ -13,6 +13,7 @@ const ICONS = {
   sprite: '<path d="M7 4v3M17 4v3M5 7h14v4h2v5h-3v3h-3v-3H9v3H6v-3H3v-5h2z"/><path d="M9 10.500v2M15 10.500v2"/>',
   save: '<path d="M12 3v11M7.500 10l4.500 4.500 4.500-4.500M4 15.500V20h16v-4.500"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  toggles: '<rect x="3" y="4" width="18" height="7" rx="3.5"/><rect x="3" y="13" width="18" height="7" rx="3.5"/><circle cx="17.500" cy="7.500" r="1.200"/><circle cx="6.500" cy="16.500" r="1.200"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M9 4v16"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M15 4v16"/>',
   download: '<path d="M12 4v11M7.500 11l4.500 4.500L16.500 11M5 20h14"/>',

@@ -103,13 +103,14 @@ function paletteItems() {
   const act = (icon, label, run, hint = "") => ({ icon, label: t(label), hint, run });
   const items = [
     act(ico("compose"), "Nova conversa", () => newChat(), "Ctrl+N"),
-    ...Object.entries(MODE_NAMES).map(([k, v], i) => act(ico(MODE_ICONS[k]), t("Modo") + " " + t(v), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
+    ...Object.entries(MODE_NAMES).map(([k, v], i) => partOn(k) && act(ico(MODE_ICONS[k]), t("Modo") + " " + t(v), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
     act(ico("globe"), S.web ? "Desligar a pesquisa na web" : "Ligar a pesquisa na web", () => setWeb(!S.web)),
     act(ico("chip"), "Abrir Modelos", () => openModal("modelsModal")),
     act(ico("download"), "Baixar modelos", () => { openModal("modelsModal"); switchTab("tabHF"); }),
-    act(ico("book"), "Abrir RAG", () => openModal("kbModal")),
-    act(ico("agents"), "Criar e editar agentes", () => openModal("agentsModal")),
+    partOn("rag") && act(ico("book"), "Abrir RAG", () => openModal("kbModal")),
+    partOn("agents") && act(ico("agents"), "Criar e editar agentes", () => openModal("agentsModal")),
     act(ico("settings"), "Abrir Configurações", () => openModal("settingsModal"), "Ctrl+,"),
+    act(ico("toggles"), "Escolher o que carregar", () => { openModal("settingsModal"); showSettingsTab("parts"); }),
     act(ico("save"), "Backup das conversas", () => openModal("backupModal")),
     act(ico("panel"), "Painel do sistema", () => setInspector(!$("#app").classList.contains("insp-open")), "Ctrl+I"),
     act(ico("sidebar"), "Mostrar/ocultar conversas", () => $("#app").classList.toggle("side-hidden"), "Ctrl+B"),
@@ -118,7 +119,7 @@ function paletteItems() {
     act(ico("download"), "Exportar conversa (.md)", () => $("#exportBtn").click()),
     act(ico("steps"), ls("steps", "fold") === "all" ? "Agrupar as etapas do Codex" : "Mostrar todas as etapas do Codex", () => { lsSet("steps", ls("steps", "fold") === "all" ? "fold" : "all"); if (!S.generating) renderMessages(); }),
     act(ico("keyboard"), "Atalhos de teclado", () => openModal("keysModal"), "Ctrl+/"),
-  ];
+  ].filter(Boolean);
   for (const m of st.models) items.push({ icon: ico("chip"), label: t("Carregar {name}", { name: m.name }), hint: fmtSize(m.size), group: t("Modelos"),
     run: () => post("/api/load", { model: m.path }).then(() => { $("#modelSelect").value = m.path; toast(t("Carregando modelo...")); refreshStatus(); }) });
   for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: ico("chat"), label: c.title || t("Sem título"), group: t("Conversas"),
