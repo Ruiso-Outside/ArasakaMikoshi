@@ -1,61 +1,17 @@
 "use strict";
-// Setor Sprites: pixel art com IA local (SDXL + LoRA Pixel Art XL) e envio para o Arasaka Construct pelo MCP.
-// Também mantém o indicador da conexão com o Construct na barra de cima.
+// Sprites: pixel art com IA local e envio para o Arasaka Construct.
+// A conexão com o Construct e a escolha do projeto ficam em Conexões → Programas (mcp.js).
 
 const SP = { status: null, preset: "", size: 32, result: null, busy: false, zoom: 0, timer: null, abort: null };
 const VIEW_LABEL = { baixo: "Frente", esquerda: "Esquerda", direita: "Direita", cima: "Costas" };
 
-// ------------------------------------------------------------------ indicador do Construct (barra de cima)
-function constructChipHTML(c) {
-  if (!c || !c.installed) return `<span class="mcp-dot"></span> ${t("Construct ausente")}`;
-  if (c.state === "pronto") return `<span class="mcp-dot ok"></span> Construct · ${t("{n} ferramentas", { n: c.tools })}`;
-  if (c.state === "conectando") return `<span class="spin"></span> Construct · ${t("conectando...")}`;
-  if (c.state === "erro") return `<span class="mcp-dot bad"></span> Construct · ${t("erro")}`;
-  return `<span class="mcp-dot"></span> Construct · ${t("desconectado")}`;
-}
-function constructTitle(c) {
-  if (!c || !c.installed) return t("Arasaka Construct não encontrado neste PC. Instale pela Central (aba Apps).");
-  return [`Arasaka Construct ${c.version || ""} (MCP)`, c.project ? t("Projeto: {p}", { p: c.project }) : t("Sem projeto aberto"),
-    c.error ? trText(c.error) : "", c.command].filter(Boolean).join("\n");
-}
-async function refreshConstructChip() {
-  clearTimeout(SP.chipTimer);
-  let c; try { c = await api("/api/construct"); } catch { SP.chipTimer = setTimeout(refreshConstructChip, 15000); return; }
-  // enquanto conecta (a IA local conecta sozinha logo depois de abrir), olha de novo logo
-  SP.chipTimer = setTimeout(refreshConstructChip, c.installed && c.state !== "pronto" && c.state !== "erro" && (SP.chipTries = (SP.chipTries || 0) + 1) < 20 ? 1500 : 15000);
-  for (const el of [$("#constructChip"), $("#spConstructPill")]) {
-    if (!el) continue;
-    el.hidden = !c.installed && el.id === "constructChip";
-    el.innerHTML = constructChipHTML(c); el.title = constructTitle(c);
-    el.classList.toggle("ok", c.state === "pronto"); el.classList.toggle("bad", c.state === "erro");
-  }
-  if (SP.status) { SP.status.construct = c; if (!$("#sprites").hidden) renderConstruct(); }
-}
-$("#constructChip").onclick = () => openSprites(true);
-$("#spConstructPill").onclick = () => $("#spConstruct").scrollIntoView({ behavior: "smooth" });
-refreshConstructChip();
-
-// ------------------------------------------------------------------ abrir / fechar
-function openSprites(focusConstruct) {
-  if (document.body.classList.contains("studio-open")) closeStudio();
-  document.body.classList.add("sprites-open"); $("#sprites").hidden = false; $("#spritesBtn").classList.add("on");
-  $$("#modes button").forEach(b => b.classList.remove("on"));
-  refreshSprites().then(() => { if (focusConstruct) $("#spConstruct").scrollIntoView({ behavior: "smooth" }); });
-  clearInterval(SP.timer); SP.timer = setInterval(() => refreshSprites(), 2000);
-}
-function closeSprites() {
-  document.body.classList.remove("sprites-open"); $("#sprites").hidden = true; $("#spritesBtn").classList.remove("on");
-  clearInterval(SP.timer); if (typeof setMode === "function") setMode(S.mode);
-}
-$("#spritesBtn").onclick = () => document.body.classList.contains("sprites-open") ? closeSprites() : openSprites();
-$("#spritesClose").onclick = closeSprites;
-$("#modes").addEventListener("click", () => { if (document.body.classList.contains("sprites-open")) closeSprites(); }, true);
-$("#studioBtn").addEventListener("click", () => { if (document.body.classList.contains("sprites-open")) closeSprites(); }, true);
+function enterSprites() { refreshSprites(); clearInterval(SP.timer); SP.timer = setInterval(refreshSprites, 2000); }
+function leaveSprites() { clearInterval(SP.timer); }
 
 async function refreshSprites() {
   try { SP.status = await api("/api/sprites"); } catch { return; }
   if (!SP.preset || !SP.status.models.some(m => m.key === SP.preset)) SP.preset = SP.status.preset;
-  renderModels(); renderSetup(); renderConstruct(); renderSizes();
+  renderModels(); renderSetup(); renderSizes();
 }
 const spModel = () => SP.status?.models.find(m => m.key === SP.preset) || SP.status?.models[0];
 function renderModels() {
@@ -187,7 +143,7 @@ function showResult(r) {
           <input id="spName" class="input small-input" value="${esc(slugName(r.subject))}" title="${esc(t("Nome do sprite"))}">
           <label class="sp-field inline"><span>FPS</span><input id="spFps" class="input small-input" type="number" min="1" max="60" value="8"></label>
           <button class="btn primary" id="spSend" ${c.project ? "" : "disabled"}>${t("Enviar")}</button></div>
-        <small class="muted">${c.project ? t("Grava assets/mikoshi/<nome>.png e sprites/<nome>.sprite.luau em {p}", { p: c.project }) : t("Escolha um projeto do Construct abaixo.")}</small>
+        <small class="muted">${c.project ? t("Grava assets/mikoshi/<nome>.png e sprites/<nome>.sprite.luau em {p}", { p: c.project }) : t("Escolha um projeto do Construct.")} <button type="button" class="lnk" data-go="connect/programs">${t("trocar")}</button></small>
         <div id="spSendLog"></div>`
       : `<small class="muted">${t("Arasaka Construct não encontrado neste PC. Instale pela Central (aba Apps).")}</small>`}
     </div>`;
@@ -211,46 +167,6 @@ $("#spResult").addEventListener("click", async e => {
       $("#spSendLog").innerHTML = `<div class="ok-text">✓ ${esc(out.path)} · ${esc(out.sprite)}</div>`;
       toast(t("Sprite enviado ao Arasaka Construct."));
     } catch (err) { $("#spSendLog").innerHTML = `<div class="err-text">${esc(trText(err.message))}</div>`; }
-    b.disabled = false; refreshConstructChip();
+    b.disabled = false; refreshConstruct();
   }
 });
-
-// ------------------------------------------------------------------ painel do Construct
-function renderConstruct() {
-  const s = SP.status, box = $("#spConstruct"); if (!s) return;
-  const c = s.construct;
-  const mcpCmd = `claude mcp add --transport http mikoshi ${s.mcp_url}`;
-  const opts = (c.recent || []).map(p => `<option value="${esc(p)}" ${p === c.project ? "selected" : ""}>${esc(p.split(/[\\/]/).pop())} — ${esc(p)}</option>`).join("");
-  box.innerHTML = `<div class="sp-label">${t("Arasaka Construct (MCP)")}</div>
-    <div class="row">${constructChipHTML(c)}<span class="spacer"></span>
-      ${c.installed ? `<button class="btn small" data-c="connect">${c.state === "pronto" ? t("Reconectar") : t("Conectar")}</button>` : ""}</div>
-    ${c.error ? `<div class="err-text small-note">${esc(trText(c.error))}</div>` : ""}
-    ${c.installed ? `<small class="muted">${t("Conecta sozinha ao abrir: a IA local acha o editor ({cmd}) e conversa com ele por MCP. As ferramentas dele ficam no Codex (Configurações → MCP).", { cmd: c.command })}</small>
-      ${c.state === "pronto" && !c.can_sprites ? `<div class="warn-box">${t("Este Construct é antigo e não recebe imagens. Atualize-o pela Central para enviar sprites.")}</div>` : ""}
-      <div class="sp-label">${t("Projeto")}</div>
-      <div class="sp-row"><select id="spProject" class="input">${opts || `<option value="">${t("(nenhum projeto recente)")}</option>`}${c.project && !(c.recent || []).includes(c.project) ? `<option selected value="${esc(c.project)}">${esc(c.project)}</option>` : ""}</select>
-        <button class="btn small" data-c="pick">${t("Outra pasta…")}</button></div>
-      <small class="muted">${c.project_choice ? t("Escolhido por você.") : t("Sem escolha: usa o projeto aberto por último no editor.")}</small>`
-    : `<small class="muted">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Central (aba Apps); a IA local conecta sozinha depois.")}</small>`}
-    <details class="sp-mcp"><summary>${t("Usar os sprites da IA local em outros assistentes")}</summary>
-      <small class="muted">${t("A IA local também é um servidor MCP (generate_sprite, pixelate_image, sprite_status). No Claude Code, junto com o Construct:")}</small>
-      <div class="code"><pre><code>${esc(mcpCmd)}</code></pre></div></details>`;
-}
-$("#spConstruct").addEventListener("click", async e => {
-  const a = e.target.closest("[data-c]")?.dataset.c; if (!a) return;
-  if (a === "connect") {
-    e.target.disabled = true; e.target.innerHTML = `<span class="spin"></span>`;
-    try { await post("/api/construct/connect"); } catch (err) { toast(trText(err.message), 5000); }
-    await refreshSprites(); refreshConstructChip();
-  }
-  if (a === "pick") {
-    const dir = desktop?.chooseFolder ? await desktop.chooseFolder() : prompt(t("Pasta do projeto (a que tem project.luau):"));
-    if (dir) setConstructProject(dir);
-  }
-});
-$("#spConstruct").addEventListener("change", e => { if (e.target.id === "spProject") setConstructProject(e.target.value); });
-async function setConstructProject(path) {
-  try { await post("/api/construct/project", { path }); toast(t("Projeto do Construct: {p}", { p: path.split(/[\\/]/).pop() })); }
-  catch (err) { toast(trText(err.message), 5000); }
-  await refreshSprites(); setTimeout(refreshConstructChip, 1500);
-}

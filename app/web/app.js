@@ -15,7 +15,6 @@ const S = {
   mode: ls("mode", "chat"),          // chat | codex | image
   workspace: ls("workspace", ""),
   attachments: [],     // anexos pendentes no compositor
-  wsEdit: [],          // pastas do Codex sendo editadas nas Configurações
   doneTasks: new Set(),
   cgroups: [],         // grupos de conversas (contexto base salvo)
   cgOpen: new Set(),   // grupos abertos na barra lateral
@@ -37,13 +36,12 @@ const baseName = p => (p || "").split(/[\\/]/).pop();
 // ------------------------------------------------------------------ etiquetas dos modelos
 function capsHTML(info, compact = false) {
   if (!info) return "";
-  const caps = (info.caps || []).map(c => `<span class="cap cap-${c.key}" title="${esc(c.label + ": " + c.tip)}">${c.icon}${compact ? "" : " " + esc(c.label)}</span>`).join("");
-  const meta = compact ? "" : [info.params && `<span class="meta-pill" title="Tamanho do modelo em parâmetros. Mais parâmetros = mais inteligente e mais pesado.">🧩 ${esc(info.params)}</span>`,
-    info.ctx && `<span class="meta-pill" title="Contexto máximo que o modelo suporta (quanto texto ele consegue considerar de uma vez).">📏 ${esc(info.ctx)}</span>`,
-    info.license && `<span class="meta-pill" title="Licença de uso">📜 ${esc(info.license)}</span>`].filter(Boolean).join("");
+  const caps = (info.caps || []).map(c => `<span class="cap cap-${c.key}" title="${esc(c.label + ": " + c.tip)}">${esc(c.label)}</span>`).join("");
+  const meta = compact ? "" : [info.params && `<span class="meta-pill" title="Tamanho do modelo em parâmetros. Mais parâmetros = mais inteligente e mais pesado.">${esc(info.params)}</span>`,
+    info.ctx && `<span class="meta-pill" title="Contexto máximo que o modelo suporta (quanto texto ele consegue considerar de uma vez).">${esc(info.ctx)}</span>`,
+    info.license && `<span class="meta-pill" title="Licença de uso">${esc(info.license)}</span>`].filter(Boolean).join("");
   return `<span class="caps">${caps}${meta}</span>`;
 }
-const capIcons = info => (info?.caps || []).filter(c => ["vision", "audio", "tools", "reasoning", "uncensored", "moe"].includes(c.key)).map(c => c.icon).join("");
 function starsHTML(q) {
   if (!q?.stars) return "";
   return `<span class="stars" title="${esc(q.tip)}">${"★".repeat(q.stars)}<span class="off">${"★".repeat(5 - q.stars)}</span></span>`;
@@ -70,22 +68,21 @@ async function refreshStatus() {
   const ntc = S.status.engine.state === "ready" ? S.status.engine.notice : "";
   if (ntc && ntc !== S.lastNotice) toast(trText(ntc), 9000);
   if (ntc) S.lastNotice = ntc; else if (S.status.engine.state === "loading") S.lastNotice = ""; // nova carga mostra de novo
-  renderTopbar(); renderChatList(); renderTasks(); renderStatsBar(); renderModeBars(); renderReaPlaces();
-  if ($("#modelsModal").classList.contains("open")) { renderLocalModels(); renderEngine(); }
+  renderTopbar(); renderChatList(); renderTasks(); renderStatsBar(); renderModeBars(); renderChips();
+  renderPage();
   if (typeof renderInspector === "function") renderInspector();
 }
 
 async function loadMedia() {
   try { S.media = await api("/api/media"); } catch { return; }
-  renderModeBars(); renderReaPlaces();
-  if ($("#modelsModal").classList.contains("open")) renderEngine();
-  if ($("#modelsModal").classList.contains("open")) { renderMedia(); renderLocalModels(); }
+  renderModeBars(); renderReaChip(); renderPage();
+  if (onPage("models")) fillModeModels();
 }
 
 function renderTopbar() {
   const st = S.status; const e = st.engine;
   const sel = $("#modelSelect"); const prev = sel.value || e.model || st.settings.last_model;
-  const opts = st.models.map(m => { const ic = capIcons(m.info).replace("👁", m.mmproj ? "👁" : ""); return `<option value="${esc(m.path)}">${esc(m.name)} ${ic} (${fmtSize(m.size)})</option>`; }).join("");
+  const opts = st.models.map(m => { return `<option value="${esc(m.path)}">${esc(m.name)} (${fmtSize(m.size)})</option>`; }).join("");
   if (sel.dataset.sig !== opts) {
     sel.innerHTML = opts || '<option value="">Nenhum modelo baixado</option>';
     sel.dataset.sig = opts;
@@ -93,9 +90,9 @@ function renderTopbar() {
   }
   const pill = $("#statusPill"); const btn = $("#loadBtn");
   const name = modelName() || e.model;
-  const caps = (e.vision ? " · " + t("👁 visão") : "") + (e.audio ? " · 🎧 " + t("Áudio").toLowerCase() : "");
+  const caps = (e.vision ? " · " + t("visão") : "") + (e.audio ? " · " + t("Áudio").toLowerCase() : "");
   const map = { stopped: [t("Nenhum modelo carregado"), ""], loading: [t("Carregando {name}...", { name }), "loading"],
-                ready: [(e.mtp_error ? "⚠ " : "") + "● " + name + (e.backend && e.backend !== "strata" ? ` · ${e.backend.toUpperCase()}` : "") + (e.mtp ? " · ⚡ " + accelLabel(e.accel) : "") + caps, "ready"], error: [t("Erro no runtime (clique)"), "error"] };
+                ready: [(e.mtp_error ? "⚠ " : "") + "● " + name + (e.backend && e.backend !== "strata" ? ` · ${e.backend.toUpperCase()}` : "") + (e.mtp ? " · " + accelLabel(e.accel) : "") + caps, "ready"], error: [t("Erro no runtime (clique)"), "error"] };
   const extras = (st.extras || []).filter(x => x.state === "ready" || x.state === "loading");
   pill.textContent = map[e.state][0] + (extras.length ? ` · +${extras.length} extra${extras.length > 1 ? "s" : ""}` : "");
   if (e.state === "stopped" && extras.length) { pill.textContent = t("● {n} modelo(s) extra(s)", { n: extras.length }); pill.className = "pill ready"; }
@@ -115,23 +112,23 @@ async function loadIntegration() {
   const base = `http://127.0.0.1:${g.port}`, key = g.require_key ? g.key : "";
   const copy = (txt, label) => `<button type="button" class="btn small" data-copy="${esc(txt)}">${esc(label || t("Copiar"))}</button>`;
   $("#apiStatus").innerHTML = (g.running ? `<div class="api-on">● ${t("Rodando em")} <code>${esc(base)}</code> ${copy(base)}</div>`
-      : g.error ? `<div class="warn-box">${esc(trText(g.error))}</div>` : `<div class="muted">${t("Desligada. Marque \"Ligar a API local\" e salve.")}</div>`)
+      : g.error ? `<div class="warn-box">${esc(trText(g.error))}</div>` : `<div class="muted">${t("Desligada.")}</div>`)
     + (g.require_key ? `<div class="api-key"><span>${t("Chave")}:</span><code>${esc(g.key || "—")}</code>${g.key ? copy(g.key) : ""}<button type="button" class="btn small" id="apiNewKey">${t("Gerar nova")}</button></div>` : "")
     + `<div class="muted small-note">${t("Modelos disponíveis")}: ${g.models.map(m => `<code>${esc(m)}</code>`).join(" ")}</div>`;
   const ex = JSON.stringify({ model: "piphin-codex", messages: [{ role: "user", content: "Explique este código C++ da Unreal" }] });
   $("#apiGuides").innerHTML = `
-    <details open><summary>🟣 Visual Studio (Copilot Chat)</summary>
+    <details open><summary>Visual Studio (Copilot Chat)</summary>
       <ol><li>${t("Abra o Copilot Chat, escolha o modo Agent e, no seletor de modelo, clique em Manage models.")}</li>
       <li>${t("Escolha Ollama. O endereço é preenchido sozinho:")} <code>${esc(base)}/v1</code> ${copy(base + "/v1")}</li>
       <li>${t("Escolha um modelo da lista (ex.: piphin-codex, que usa o modelo do modo Codex).")}</li></ol>
       <p class="muted small-note">${t("Disponível nas versões novas do Visual Studio (2026 / 18.x). O Visual Studio 2022 só aceita OpenAI, Anthropic e Google como modelo próprio; nele, use o VS Code ou uma extensão compatível com OpenAI.")}</p></details>
-    <details><summary>🔵 VS Code (Copilot Chat)</summary>
+    <details><summary>VS Code (Copilot Chat)</summary>
       <ol><li>${t("No Copilot Chat, abra o seletor de modelo → Manage Models e escolha Ollama.")}</li>
       <li>${t("Se pedir o endereço, use")} <code>${esc(base)}</code> ${copy(base)}</li></ol>
       <p class="muted small-note">${t("No modo Agente, só aparecem modelos que suportam ferramentas (a IA local informa isso). As sugestões automáticas enquanto você digita continuam sendo do Copilot.")}</p></details>
-    <details><summary>🧩 ${t("Outras ferramentas (formato OpenAI)")}</summary>
+    <details><summary>${t("Outras ferramentas (formato OpenAI)")}</summary>
       <p>${t("Endereço base")}: <code>${esc(base)}/v1</code> ${copy(base + "/v1")} · ${t("modelo")}: <code>piphin-codex</code>${key ? ` · ${t("chave")}: <code>${esc(key)}</code>` : ""}</p></details>
-    <details><summary>🎮 Unreal Engine 5 (C++ / Blueprint)</summary>
+    <details><summary>Unreal Engine 5 (C++ / Blueprint)</summary>
       <p>${t("Faça um POST HTTP (módulo HTTP do C++ ou um plugin de requisições no Blueprint) para:")}</p>
       <pre class="tool-out">POST ${esc(base)}/v1/chat/completions
 Content-Type: application/json${key ? `\nAuthorization: Bearer ${esc(key)}` : ""}
@@ -194,10 +191,10 @@ function updateHint() {
   let h = "";
   if (S.mode === "image") {
     const im = S.media?.image;
-    if (!im?.installed) h = "Para gerar imagens, instale o runtime em Modelos → Mídia.";
-    else if (!Object.values(im.presets).some(p => p.installed)) h = "Baixe um modelo de imagem em Modelos → Mídia.";
+    if (!im?.installed) h = "Para gerar imagens, instale o runtime em Modelos → Imagem.";
+    else if (!Object.values(im.presets).some(p => p.installed)) h = "Baixe um modelo de imagem em Modelos → Imagem.";
   } else if (!Object.keys(st.backends).length) h = "Primeiro passo: abra Modelos → Runtime e instale o runtime.";
-  else if (!st.models.length) h = "Baixe um modelo em Modelos → Baixar modelos.";
+  else if (!st.models.length) h = "Baixe um modelo em Modelos → Baixar.";
   else if (st.engine.state !== "ready") h = st.engine.state === "loading" ? "Carregando modelo na memória..." : "Escolha um modelo no topo para começar.";
   else if (S.mode === "codex" && !S.workspace) h = t("Escolha ou adicione uma pasta para o Codex trabalhar.");
   $("#hint").textContent = h;
@@ -213,7 +210,7 @@ $("#loadBtn").onclick = async () => {
 };
 $("#modelSelect").onchange = renderTopbar;
 $("#statusPill").onclick = () => {
-  if (S.status?.engine.state === "error") { openModal("modelsModal"); switchTab("tabEngine"); }
+  if (S.status?.engine.state === "error") go("models/runtime");
 };
 
 // ------------------------------------------------------------------ modos (Chat / Codex / Imagem)
@@ -226,19 +223,24 @@ const PLACEHOLDER = {
 function setMode(mode) {
   if (!partOn(mode)) mode = "chat";
   S.mode = mode; lsSet("mode", mode);
-  $$("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("#input").placeholder = t(PLACEHOLDER[mode]);
   $("#webBtn").hidden = mode !== "chat";
   if (typeof renderKbSelect === "function") renderKbSelect();
   $("#attachBtn").hidden = mode === "image";
   if (mode === "image" && S.attachments.length) { S.attachments = []; renderAttachTray(); }
   renderModeBars(); updateHint();
-  if (typeof applyModeTheme === "function") applyModeTheme();
+  renderNav();
   if (mode !== "image") ensureModeModel(mode);
   if (typeof agentKeepAlive === "function") agentKeepAlive(); // fora do modo Agentes, o modelo do agente pode ser descarregado
   if (!S.chat?.messages.length) renderMessages(); // a tela inicial muda com o modo
 }
-$("#modes").onclick = e => { const b = e.target.closest("[data-mode]"); if (b && !S.generating) setMode(b.dataset.mode); };
+$("#modes").onclick = e => { const b = e.target.closest("[data-mode]"); if (b) openMode(b.dataset.mode); };
+// vai para a conversa no modo pedido; durante uma resposta dá para voltar a ela, mas não trocar de modo
+function openMode(mode) {
+  if (S.generating && mode !== S.mode) return toast("Aguarde terminar ou clique em Parar.");
+  if (NAV.page !== "chat") go("chat");
+  if (mode !== S.mode) setMode(mode);
+}
 
 function renderModeBars() {
   $("#codexBar").hidden = S.mode !== "codex";
@@ -256,7 +258,7 @@ function renderModeBars() {
     '<option value="__add">+ Adicionar pasta...</option>';
   const ws = $("#workspaceSelect");
   if (ws.dataset.sig !== wsOpts + S.workspace) { ws.innerHTML = wsOpts; ws.dataset.sig = wsOpts + S.workspace; ws.title = S.workspace; }
-  // pasta de trabalho dos subagentes (mesmas pastas; os subagentes com 📁 trabalham nela)
+  // pasta de trabalho dos subagentes (mesmas pastas; os subagentes com trabalham nela)
   const aw = $("#agentsWsSelect");
   if (aw) {
     const aOpts = '<option value="">Sem pasta de trabalho</option>' + wss.map(w => `<option value="${esc(w)}" ${w === S.workspace ? "selected" : ""}>${esc(baseName(w))}</option>`).join("") + '<option value="__add">+ Adicionar pasta...</option>';
@@ -298,13 +300,13 @@ function chatGroupName(c) {
 
 function renderChatList() {
   if (S.renaming) return;
-  const list = S.status.chats.filter(c => !S.chatFilter || (c.title || "").toLowerCase().includes(S.chatFilter));
+  const list = S.status.chats.filter(c => !S.chatFilter || chatName(c).toLowerCase().includes(S.chatFilter));
   const now = new Date(); const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000;
   const groups = [["Hoje", c => c.updated >= today], ["Últimos 7 dias", c => c.updated >= today - 6 * 86400],
                   ["Últimos 30 dias", c => c.updated >= today - 29 * 86400], ["Mais antigas", () => true]];
   const used = new Set(); let html = "";
   const chatItem = c =>
-    `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear"><span class="t">${esc(c.title || "Sem título")}</span><button class="more" title="Opções da conversa">${ico("more")}</button></div>`;
+    `<div class="chat-item ${S.chat?.id === c.id ? "active" : ""}" data-id="${c.id}" title="Duplo clique para renomear"><span class="t">${esc(chatName(c) || "Sem título")}</span><button class="more" title="Opções da conversa">${ico("more")}</button></div>`;
   // fixadas no alto (guardadas neste PC)
   const pinned = list.filter(c => S.pins.has(c.id)); pinned.forEach(c => used.add(c.id));
   if (pinned.length) html += `<div class="chat-group">Fixadas</div>` + pinned.map(chatItem).join("");
@@ -318,7 +320,7 @@ function renderChatList() {
       html += `<div class="cg-section">
         <div class="cg-head ${open ? "open" : ""}" data-cg="${esc(g.id)}" title="${esc(g.name)}${g.context ? " — tem contexto base" : ""}">
           <span class="arrow">${ico("right")}</span>${ico("folder")}<span class="nm">${esc(g.name)}</span><span class="n">${inside.length}</span><button class="x" title="Excluir grupo (as conversas continuam)">${ico("trash")}</button></div>
-        <div class="cg-acts"><button data-cgnew="${esc(g.id)}">+ Nova conversa aqui</button><button data-cgedit="${esc(g.id)}">✎ Editar</button></div>`;
+        <div class="cg-acts"><button data-cgnew="${esc(g.id)}">+ Nova conversa aqui</button><button data-cgedit="${esc(g.id)}">Editar</button></div>`;
       if (open)
         html += inside.length ? inside.map(chatItem).join("") : `<div class="cg-empty">Nenhuma conversa neste grupo ainda.</div>`;
       html += `</div>`;
@@ -358,10 +360,15 @@ $("#chatList").addEventListener("click", async ev => {
   const id = item.dataset.id;
   if (ev.target.closest(".more")) return openChatMenu(id, ev.target.closest(".more"));
   if (ev.target.closest("input")) return; // renomeando
-  if (S.generating) return toast("Aguarde terminar ou clique em Parar.");
+  await openChat(id);
+});
+async function openChat(id) {
+  if (S.generating && S.chat?.id !== id) return toast("Aguarde terminar ou clique em Parar.");
+  if (NAV.page !== "chat") go("chat");
+  if (S.generating) return; // é a conversa que está respondendo: só volta para ela
   S.chat = await api("/api/chats/" + id);
   renderMessages(); renderChatList();
-});
+}
 async function deleteChat(id) {
   if (S.generating && S.chat?.id === id) return toast("Aguarde terminar ou clique em Parar.");
   if (!confirm(t("Excluir esta conversa (e os arquivos anexados nela)?"))) return;
@@ -375,7 +382,7 @@ async function renameChat(id) {
   const item = $(`.chat-item[data-id="${CSS.escape(id)}"]`); if (!item || S.renaming) return;
   const c = item.dataset.id === S.chat?.id ? S.chat : await api("/api/chats/" + item.dataset.id);
   const span = item.querySelector(".t");
-  const inp = document.createElement("input"); inp.className = "input rename"; inp.value = c.title || "";
+  const inp = document.createElement("input"); inp.className = "input rename"; inp.value = chatName(c);
   span.replaceWith(inp); inp.focus(); inp.select(); S.renaming = true;
   const finish = async ok => {
     if (!S.renaming) return; S.renaming = false;
@@ -389,6 +396,7 @@ $("#chatSearch").oninput = e => { S.chatFilter = e.target.value.toLowerCase(); r
 
 function newChat() {
   if (S.generating) return toast("Aguarde terminar ou clique em Parar.");
+  if (NAV.page !== "chat") go("chat");
   S.chat = null; renderMessages(); if (S.status) renderChatList(); $("#input").focus();
 }
 $("#newChat").onclick = newChat;
@@ -401,13 +409,13 @@ function renderCgModal() {
     const n = S.status?.chats.filter(c => c.group_id === g.id).length || 0;
     return `<div class="item">
       <div style="flex:1;min-width:0">
-        <b>📁 ${esc(g.name)}</b> <span class="meta">${n} conversa${n === 1 ? "" : "s"}</span>
+        <b>${esc(g.name)}</b> <span class="meta">${n} conversa${n === 1 ? "" : "s"}</span>
         <small class="muted">${g.context ? esc(g.context.slice(0, 140)) + (g.context.length > 140 ? "…" : "") : "Sem contexto base"}</small>
-        ${g.kb ? `<span class="tag on" title="Base RAG padrão">📚 ${esc((KB.list.find(k => k.id === g.kb) || {}).name || g.kb)}</span>` : ""}
+        ${g.kb ? `<span class="tag on" title="Base RAG padrão">${esc((KB.list.find(k => k.id === g.kb) || {}).name || g.kb)}</span>` : ""}
       </div>
       <button class="btn small" data-cgnew="${esc(g.id)}">+ Conversa</button>
-      <button class="btn small" data-cgedit="${esc(g.id)}">✎ Editar</button>
-      <button class="btn small danger" data-cgdel="${esc(g.id)}">✕</button>
+      <button class="btn small" data-cgedit="${esc(g.id)}">Editar</button>
+      <button class="btn small danger" data-cgdel="${esc(g.id)}" title="Excluir">${ico("trash")}</button>
     </div>`;
   }).join("");
 }
@@ -473,6 +481,7 @@ function attachCtx() {
 }
 
 function addFiles(files) {
+  if (NAV.page !== "chat") go("chat");
   if (S.mode === "image") setMode("chat");
   for (const file of files) {
     const item = { uid: uid(), name: file.name, kind: attachKind(file), status: "processing", note: t("preparando"), atts: [] };
@@ -494,9 +503,9 @@ function describeAtts(atts) {
 }
 function renderAttachTray() {
   $("#attachTray").innerHTML = S.attachments.map(it => `<div class="att-chip ${it.status}" data-uid="${it.uid}" title="${esc(it.note || "")}">
-      ${it.preview ? `<img src="${it.preview}">` : `<span class="att-ico">${ATTACH_ICON[it.kind] || "📎"}</span>`}
+      ${it.preview ? `<img src="${it.preview}">` : `<span class="att-ico">${ico(ATTACH_ICON[it.kind] || "file")}</span>`}
       <span class="att-txt"><b>${esc(it.name)}</b><small>${it.status === "processing" ? '<span class="spin"></span> ' : it.status === "error" ? "⚠ " : ""}${esc(it.note || "")}</small></span>
-      <button class="att-x" title="Remover">✕</button></div>`).join("");
+      <button class="att-x" title="Remover">${ico("x")}</button></div>`).join("");
 }
 $("#attachTray").onclick = e => {
   if (!e.target.classList.contains("att-x")) return;
@@ -522,9 +531,9 @@ function attachmentsHTML(atts) {
   if (!atts?.length) return "";
   return `<div class="msg-atts">` + atts.map(a => {
     if (a.kind === "image") return `<img class="att-thumb" src="/api/uploads/${a.id}" title="${esc(a.name)}" data-zoom>`;
-    if (a.kind === "audio") return `<div class="att-file"><span>🎵 ${esc(a.name)}</span><audio controls preload="none" src="/api/uploads/${a.id}"></audio>${a.transcript ? `<details><summary>Transcrição</summary><div class="att-transcript">${esc(a.transcript)}</div></details>` : ""}</div>`;
-    if (a.kind === "video") return `<div class="att-file"><span>🎬 ${esc(a.name)} <small>(${Math.round(a.duration)}s)</small></span><div class="frames">${(a.frames || []).map(f => `<img src="/api/uploads/${f.id}" title="${Math.round(f.t)}s" data-zoom>`).join("")}</div>${a.transcript ? `<details><summary>Transcrição do áudio</summary><div class="att-transcript">${esc(a.transcript)}</div></details>` : ""}</div>`;
-    return `<div class="att-file"><span>📄 ${esc(a.name)} <small>${t("{n} caracteres", { n: fmtNum((a.text || "").length) })}</small></span></div>`;
+    if (a.kind === "audio") return `<div class="att-file"><span>${esc(a.name)}</span><audio controls preload="none" src="/api/uploads/${a.id}"></audio>${a.transcript ? `<details><summary>Transcrição</summary><div class="att-transcript">${esc(a.transcript)}</div></details>` : ""}</div>`;
+    if (a.kind === "video") return `<div class="att-file"><span>${esc(a.name)} <small>(${Math.round(a.duration)}s)</small></span><div class="frames">${(a.frames || []).map(f => `<img src="/api/uploads/${f.id}" title="${Math.round(f.t)}s" data-zoom>`).join("")}</div>${a.transcript ? `<details><summary>Transcrição do áudio</summary><div class="att-transcript">${esc(a.transcript)}</div></details>` : ""}</div>`;
+    return `<div class="att-file"><span>${esc(a.name)} <small>${t("{n} caracteres", { n: fmtNum((a.text || "").length) })}</small></span></div>`;
   }).join("") + `</div>`;
 }
 
@@ -550,9 +559,9 @@ function msgHTML(msg, idx, isLast) {
   const thinking = streaming && (open || (reasoning && !content));
   let live = "";
   if (streaming) {
-    if (msg.loadingModel) live = t("⏳ carregando {model}...", { model: esc(msg.loadingModel) });
+    if (msg.loadingModel) live = t("carregando {model}...", { model: esc(msg.loadingModel) });
     else if (msg.web && msg.web.stage !== "done" && msg.web.stage !== "error") live = "";
-    else if (msg.stats?.tokens) live = `⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens`;
+    else if (msg.stats?.tokens) live = `${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens`;
     else live = "processando o prompt...";
   }
   const who = msg.agent ? `<span class="ag-dot" style="--c:${esc(msg.agent.color)}">${esc(msg.agent.icon)}</span> ${esc(msg.agent.name)} <small class="muted">· ${esc(msg.model || "")}</small>` : esc(msg.model || "Assistente");
@@ -633,16 +642,16 @@ function stepRunHTML(steps, from, to, tools, id, siOf) {
   return `<details class="run" data-run="${esc(id)}" ${S.openRuns.has(id) ? "open" : ""}><summary>${ico("steps")}<b>${t("{n} etapas", { n: tools.length })}</b><span class="run-k">${detail}</span>${bad ? `<span class="run-bad">${t(bad > 1 ? "{n} falharam" : "{n} falhou", { n: bad })}</span>` : ""}${ico("right")}</summary><div class="run-body">${body}</div></details>`;
 }
 function codexMsgHTML(msg, idx, isLast, streaming) {
-  const live = streaming ? (msg.stats?.tokens ? `⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : "pensando...") : "";
+  const live = streaming ? (msg.stats?.tokens ? `${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : "pensando...") : "";
   let h = `<div class="msg assistant codex ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">Codex · ${esc(msg.model || "")} ${msg.workspace === "__mcp" ? '<span class="ws-tag">MCP</span>' : `<span class="ws-tag" title="${esc(msg.workspace)}">${esc(baseName(msg.workspace))}</span>`}${live ? `<span class="live">${live}</span>` : ""}</div>`;
   h += `<div class="steps">${stepsHTML(msg.steps || [], String(idx), streaming)}${streaming ? '<div class="cursor"></div>' : ""}</div>`;
   if (msg.error) h += `<div class="err">${esc(msg.error)}</div>`;
   if (!streaming) h += checkpointHTML(msg);
-  const ck = msg.checkpoint?.changes?.length ? `<button data-act="ck-diff">🔍 Ver alterações</button>${msg.checkpoint.undone ? "" : '<button data-act="ck-undo">↩ Desfazer alterações</button>'}` : "";
+  const ck = msg.checkpoint?.changes?.length ? `<button data-act="ck-diff">Ver alterações</button>${msg.checkpoint.undone ? "" : '<button data-act="ck-undo">Desfazer alterações</button>'}` : "";
   // parou no limite de passos (ou com erro) no meio do trabalho: retoma de onde parou, sem repetir nada
   const resumable = isLast && msg.trace?.length && (msg.stopped === "limit" || msg.stopped === "error" || msg.error) && msg.trace.at(-1).role === "tool";
   const stuck = isLast && (msg.stopped || msg.error || !msg.content);
-  if (!streaming) h += `<div class="actions">${resumable ? `<button data-act="codex-continue" class="primary">${t("▶ Continuar")}</button>` : ""}${actBtn("copy", "copy", "Copiar")}${msg.workspace === "__mcp" ? "" : actBtn("open-ws", "folderOpen", "Abrir pasta")}${isLast ? actBtn("regen", "refresh", "Refazer") : ""}${stuck ? `<button data-act="codex-reset" title="${t("Cancela o que ainda estiver rodando no motor e limpa o estado do Codex desta conversa")}">${t("🔓 Destravar")}</button>` : ""}${actBtn("del", "trash", "Excluir")}${ck}${statsHTML(msg.stats)}</div>`;
+  if (!streaming) h += `<div class="actions">${resumable ? `<button data-act="codex-continue" class="primary">${t("▶ Continuar")}</button>` : ""}${actBtn("copy", "copy", "Copiar")}${msg.workspace === "__mcp" ? "" : actBtn("open-ws", "folderOpen", "Abrir pasta")}${isLast ? actBtn("regen", "refresh", "Refazer") : ""}${stuck ? `<button data-act="codex-reset" title="${t("Cancela o que ainda estiver rodando no motor e limpa o estado do Codex desta conversa")}">${t("Destravar")}</button>` : ""}${actBtn("del", "trash", "Excluir")}${ck}${statsHTML(msg.stats)}</div>`;
   return h + "</div>";
 }
 
@@ -669,7 +678,7 @@ function imageMsgHTML(msg, idx, isLast, streaming) {
 const MODE_HERO = {
   chat: { icon: "chat", title: "Como posso ajudar?", sub: "Converse com o modelo. Anexe arquivos, imagens, áudios e vídeos com + ou arrastando.",
     tips: ["Explique este código passo a passo", "Resuma o texto que eu vou colar", "Me ajude a planejar um jogo no Roblox"] },
-  codex: { icon: "code", title: "O que vamos construir?", sub: "O agente cria e edita arquivos na pasta escolhida abaixo, roda comandos e testa. Com uma base 📚, ele consulta os seus documentos.",
+  codex: { icon: "code", title: "O que vamos construir?", sub: "O agente cria e edita arquivos na pasta escolhida abaixo, roda comandos e testa. Com uma base de documentos, ele consulta os seus documentos.",
     tips: ["Crie um jogo da cobrinha em HTML", "Encontre e corrija o erro deste projeto", "Explique a estrutura desta pasta"] },
   image: { icon: "image", title: "O que vamos desenhar?", sub: "Descreva a imagem (em português mesmo). O modelo de texto melhora a descrição antes de gerar.",
     tips: ["Um castelo flutuante ao pôr do sol, estilo pintura", "Ícone de app de um raio neon, fundo escuro", "Textura de pedra para um jogo"] },
@@ -683,9 +692,7 @@ function modeHeroHTML() {
   return `<div class="hero"><div class="hero-icon">${ico(h.icon)}</div><h2>${t(h.title)}</h2><p>${t(h.sub)}</p>${extra}</div>`;
 }
 $("#messages").addEventListener("click", e => {
-  if (e.target.closest("[data-open-agents]")) openModal("agentsModal");
-  const go = e.target.closest("[data-setup]");
-  if (go) { openModal("modelsModal"); switchTab(go.dataset.setup); }
+  if (e.target.closest("[data-open-agents]")) go("agents");
 });
 
 function renderMessages() {
@@ -699,8 +706,8 @@ function renderMessages() {
     $("#heroTips").innerHTML = tips.map(x => `<button class="hero-tip" data-tip="${esc(t(x))}">${esc(t(x))}</button>`).join("");
     box.innerHTML = `<div class="empty">${noEngine || noModel ? `<h2>IA local</h2><div>Seus modelos, sua máquina. Sem conta, sem limites, sem nada saindo do seu PC.</div>` : ""}
       ${noEngine || noModel ? `<ol class="setup">
-        <li class="${noEngine ? "" : "done"}"><span class="n">${noEngine ? 1 : ico("check")}</span><div><b>Instalar o runtime</b><small>É o programa que roda os modelos na sua placa.</small></div>${noEngine ? '<button class="btn small primary" data-setup="tabEngine">Instalar</button>' : ""}</li>
-        <li class="${noModel ? "" : "done"}"><span class="n">${noModel ? 2 : ico("check")}</span><div><b>Baixar um modelo</b><small>O app mostra quais cabem na sua placa.</small></div>${noModel ? `<button class="btn small ${noEngine ? "" : "primary"}" data-setup="tabHF">Escolher</button>` : ""}</li>
+        <li class="${noEngine ? "" : "done"}"><span class="n">${noEngine ? 1 : ico("check")}</span><div><b>Instalar o runtime</b><small>É o programa que roda os modelos na sua placa.</small></div>${noEngine ? '<button class="btn small primary" data-go="models/runtime">Instalar</button>' : ""}</li>
+        <li class="${noModel ? "" : "done"}"><span class="n">${noModel ? 2 : ico("check")}</span><div><b>Baixar um modelo</b><small>O app mostra quais cabem na sua placa.</small></div>${noModel ? `<button class="btn small ${noEngine ? "" : "primary"}" data-go="models/get">Escolher</button>` : ""}</li>
         <li><span class="n">3</span><div><b>Escolher o modelo no topo</b><small>Ele carrega na memória e a conversa começa.</small></div></li></ol>` : modeHeroHTML()}</div>`;
     if (typeof renderShell === "function") renderShell();
     return;
@@ -878,14 +885,14 @@ async function sendNow() {
   if (mode !== "image" && S.status?.engine.state !== "ready")
     return toast(S.status?.engine.state === "loading" ? "Aguarde o modelo terminar de carregar." : "Carregue um modelo primeiro (botão Carregar no topo).");
   if (mode === "codex" && !S.workspace) return addWorkspace();
-  if (mode === "agents" && !currentAgentSel().group && !currentAgentSel().agent) { openModal("agentsModal"); return toast("Crie ou escolha um agente ou grupo."); }
+  if (mode === "agents" && !currentAgentSel().group && !currentAgentSel().agent) { go("agents"); return toast("Crie ou escolha um agente ou grupo."); }
   if (mode === "image") {
     const im = S.media?.image;
-    if (!im?.installed || !im.presets[S.status.settings.image_preset]?.installed) { openModal("modelsModal"); switchTab("tabMedia"); return toast("Instale o runtime e um modelo de imagem primeiro."); }
+    if (!im?.installed || !im.presets[S.status.settings.image_preset]?.installed) { go("models/image"); return toast("Instale o runtime e um modelo de imagem primeiro."); }
   }
   if (!S.chat) {
     const g = S.cgActive ? S.cgroups.find(x => x.id === S.cgActive) : null;
-    S.chat = { id: uid(), title: (mode === "image" ? "🎨 " : mode === "codex" ? "🛠️ " : mode === "agents" ? "👥 " : "") + (text || atts[0]?.name || "Anexo").slice(0, 60).replace(/\s+/g, " "), created: Date.now() / 1000, messages: [], ...(g ? { group_id: g.id } : {}) };
+    S.chat = { id: uid(), title: (text || atts[0]?.name || "Anexo").slice(0, 60).replace(/\s+/g, " "), created: Date.now() / 1000, messages: [], ...(g ? { group_id: g.id } : {}) };
     S.cgActive = "";
     if (g?.kb && !S.kb) S.kb = g.kb;  // a base RAG padrão do grupo entra junto
   }
@@ -1053,8 +1060,7 @@ function addToolEvent(msg, ev) {
   else Object.assign(t, { state: ev.ok ? "ok" : "error", result: ev.result || "" });
 }
 function toolsBoxHTML(tools) {
-  const ico = { running: "⏳", ok: "✅", error: "⚠️" };
-  return `<div class="hub-tools">${tools.map(t => `<div class="hub-tool ${t.state}" title="${esc(t.result || "")}">${ico[t.state] || ""} 🧩 ${esc(t.title)}</div>`).join("")}</div>`;
+    return `<div class="hub-tools">${tools.map(t => `<div class="hub-tool ${t.state}" title="${esc(t.result || "")}">${t.state === "running" ? '<span class="spin"></span>' : ico(t.state === "ok" ? "check" : "x")} ${esc(t.title)}</div>`).join("")}</div>`;
 }
 function setHub(on) {
   S.hub = on; $("#hubBtn").classList.toggle("on", on);
@@ -1078,6 +1084,10 @@ document.addEventListener("keydown", e => {
     const lb = $(".lightbox"); if (lb) return lb.remove();
     const open = $$(".modal.open"); // com uma janela aberta, Esc só fecha a janela (não interrompe a resposta)
     if (open.length) return open.at(-1).classList.remove("open");
+    if (NAV.page !== "chat") { // numa página, Esc sai do campo e depois volta para a conversa
+      const f = document.activeElement;
+      return f?.matches("input, textarea, select") ? f.blur() : go("chat");
+    }
     if (S.generating) S.abort?.abort();
   }
 });
@@ -1087,7 +1097,7 @@ $("#exportBtn").onclick = () => {
   const txt = `# ${S.chat.title}\n\n` + S.chat.messages.map(m => {
     const who = m.role === "user" ? "Você" : m.mode === "codex" ? "Codex" : (m.model || "Assistente");
     const body = m.role === "assistant" ? (m.mode === "image" ? `![imagem](${m.image?.path || ""})\n\n${m.image?.prompt || ""}` : m.mode === "codex" ? m.content : splitThink(m).content) : m.content;
-    const atts = (m.attachments || []).map(a => `> 📎 ${a.name}`).join("\n");
+    const atts = (m.attachments || []).map(a => `> ${a.name}`).join("\n");
     return `**${who}:**\n\n${atts ? atts + "\n\n" : ""}${body}`;
   }).join("\n\n---\n\n");
   const a = document.createElement("a");
@@ -1098,24 +1108,9 @@ $("#exportBtn").onclick = () => {
 $("#toggleSide").onclick = () => $("#app").classList.toggle("side-hidden");
 
 // ------------------------------------------------------------------ modais
-function openModal(id) {
-  $("#" + id).classList.add("open");
-  if (id === "settingsModal") fillSettings();
-  if (id === "backupModal") { loadBackupInfo(); $("#restoreResult").textContent = ""; }
-  if (id === "agentsModal") { renderAgentsModal(); loadAgents(); }
-  if (id === "kbModal") { renderKb(); loadKbs(); }
-  if (id === "modelsModal") { renderLocalModels(); renderEngine(); loadLog(); loadMedia(); }
-}
+function openModal(id) { $("#" + id).classList.add("open"); }
 $$("[data-open]").forEach(b => b.onclick = () => openModal(b.dataset.open));
 $$(".modal").forEach(m => m.addEventListener("mousedown", e => { if (e.target === m || e.target.closest("[data-close]")) m.classList.remove("open"); }));
-function switchTab(id) {
-  $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === id));
-  $$(".tab-pane").forEach(p => p.classList.toggle("active", p.id === id));
-  if (id === "tabEngine") loadLog();
-  if (id === "tabMedia") { renderMedia(); loadMedia(); }
-  if (id === "tabHF" && !$("#hfResults").innerHTML) hfSearch("GGUF");
-}
-$$(".tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 $$("[data-folder]").forEach(b => b.onclick = () => post("/api/open-folder", { which: b.dataset.folder }));
 
 // ------------------------------------------------------------------ modelos locais
@@ -1123,8 +1118,8 @@ function renderMemBar() {
   const m = S.status.memory; if (!m) return;
   const gb = mb => (mb / 1024).toFixed(1);
   const bar = (used, total) => `<span class="track"><div style="width:${total ? Math.min(100, used / total * 100) : 0}%"></div></span>`;
-  const html = (m.vram_total ? `<span title="VRAM ocupada pelos modelos carregados (estimativa)">🎮 GPU ${bar(m.vram_used, m.vram_total)} <b>${gb(m.vram_used)} / ${gb(m.vram_total)} GB</b></span>` : "") +
-    `<span title="${t("RAM ocupada pelos modelos que rodam na CPU (estimativa). Disponível no PC agora: {gb} GB", { gb: gb(m.ram_avail) })}">🧠 RAM (modelos na CPU) ${bar(m.ram_used, m.ram_total)} <b>${gb(m.ram_used)} / ${gb(m.ram_total)} GB</b></span>`;
+  const html = (m.vram_total ? `<span title="VRAM ocupada pelos modelos carregados (estimativa)">GPU ${bar(m.vram_used, m.vram_total)} <b>${gb(m.vram_used)} / ${gb(m.vram_total)} GB</b></span>` : "") +
+    `<span title="${t("RAM ocupada pelos modelos que rodam na CPU (estimativa). Disponível no PC agora: {gb} GB", { gb: gb(m.ram_avail) })}">RAM (modelos na CPU) ${bar(m.ram_used, m.ram_total)} <b>${gb(m.ram_used)} / ${gb(m.ram_total)} GB</b></span>`;
   if ($("#memBar").dataset.sig !== html) { $("#memBar").innerHTML = html; $("#memBar").dataset.sig = html; }
 }
 // cartão da pergunta rápida (Ctrl+Shift+Space): modelo, GPU/CPU e carregar agora
@@ -1137,9 +1132,9 @@ function renderQuickCard() {
     : q.state === "ready" ? `<span class="tag fit">● ${esc(t("carregado"))} · ${esc((q.on || "gpu").toUpperCase())}</span>`
     : q.state === "loading" ? `<span class="tag on"><span class="spin"></span> ${esc(t("carregando..."))}</span>`
     : `<span class="tag">${esc(t("descarregado"))}</span>`;
-  const html = `<div class="qc-head"><b>⚡ ${esc(t("Pergunta rápida"))}</b> <kbd>${hk}</kbd><span class="spacer"></span>${state}</div>
+  const html = `<div class="qc-head"><b>${esc(t("Pergunta rápida"))}</b> <kbd>${hk}</kbd><span class="spacer"></span>${state}</div>
     <div class="qc-row"><select class="input small-input qc-model" id="qcModel">${opts}</select>
-      <select class="input small-input" id="qcDevice" ${q.model ? "" : "disabled"}><option value="gpu" ${q.device !== "cpu" ? "selected" : ""}>🎮 GPU (${esc(t("rápido"))})</option><option value="cpu" ${q.device === "cpu" ? "selected" : ""}>🧠 CPU (RAM)</option></select>
+      <select class="input small-input" id="qcDevice" ${q.model ? "" : "disabled"}><option value="gpu" ${q.device !== "cpu" ? "selected" : ""}>GPU (${esc(t("rápido"))})</option><option value="cpu" ${q.device === "cpu" ? "selected" : ""}>CPU (RAM)</option></select>
       <label class="check"><input type="checkbox" id="qcKeep" ${q.keep ? "checked" : ""} ${q.model ? "" : "disabled"}> ${esc(t("Manter carregado"))}</label>
       <span class="spacer"></span>
       ${q.model && q.state === "ready" ? `<button class="btn small" id="qcUnload">${esc(t("Descarregar"))}</button>` : ""}
@@ -1164,31 +1159,31 @@ $("#quickCard").addEventListener("click", async e => {
 function accelLabel(kind) { return { ngram: "N-gram", draft: "Draft", mtp: "MTP" }[kind] || "MTP"; }
 
 function renderLocalModels() {
-  renderMemBar(); renderQuickCard();
+  renderMemBar();
   const st = S.status; const mms = S.media?.mmproj || []; const mtps = S.media?.mtp || [];
   const html = st.models.length ? st.models.map(m => {
     const on = st.engine.model === m.path && st.engine.state === "ready";
     const extra = (st.extras || []).find(x => x.model === m.path && (x.state === "ready" || x.state === "loading"));
     const vis = mms.length ? `<select class="input small-input" data-mm="${esc(m.path)}" title="Projetor de visão (mmproj): permite o modelo ver imagens">
-        <option value="">Sem visão</option>${mms.map(x => `<option value="${esc(x)}" ${x === m.mmproj ? "selected" : ""}>👁 ${esc(baseName(x))}</option>`).join("")}</select>` : "";
+        <option value="">Sem visão</option>${mms.map(x => `<option value="${esc(x)}" ${x === m.mmproj ? "selected" : ""}>${esc(baseName(x))}</option>`).join("")}</select>` : "";
     // rascunhos possíveis: modelos de conversa bem menores (o motor recusa se o vocabulário for diferente e carrega sem)
     const drafts = st.models.filter(x => x.path !== m.path && x.size < m.size * 0.35);
     const acc = `<select class="input small-input" data-mtp="${esc(m.path)}" title="${esc(t("Speculative decoding: um rascunho propõe vários tokens e o modelo confere de uma vez (mais rápido, mesma qualidade). N-gram não precisa de arquivo e acelera edições de código; MTP e draft model precisam ser da mesma família do modelo."))}">
         <option value="">${esc(t("Speculative decoding: desligado"))}</option>
-        <option value="ngram" ${m.mtp === "ngram" ? "selected" : ""}>⚡ ${esc(t("N-gram (sem arquivo, bom para código)"))}</option>
-        ${mtps.length ? `<optgroup label="MTP">${mtps.map(x => `<option value="${esc(x)}" ${x === m.mtp ? "selected" : ""}>⚡ ${esc(baseName(x))}</option>`).join("")}</optgroup>` : ""}
-        ${drafts.length ? `<optgroup label="${esc(t("Draft model (mesma família)"))}">${drafts.map(x => `<option value="${esc(x.path)}" ${x.path === m.mtp ? "selected" : ""}>⚡ ${esc(x.name)}${x.info?.trained?.draft_for ? " ★" : ""}</option>`).join("")}</optgroup>` : ""}</select>`;
+        <option value="ngram" ${m.mtp === "ngram" ? "selected" : ""}>${esc(t("N-gram (sem arquivo, bom para código)"))}</option>
+        ${mtps.length ? `<optgroup label="MTP">${mtps.map(x => `<option value="${esc(x)}" ${x === m.mtp ? "selected" : ""}>${esc(baseName(x))}</option>`).join("")}</optgroup>` : ""}
+        ${drafts.length ? `<optgroup label="${esc(t("Draft model (mesma família)"))}">${drafts.map(x => `<option value="${esc(x.path)}" ${x.path === m.mtp ? "selected" : ""}>${esc(x.name)}${x.info?.trained?.draft_for ? " ★" : ""}</option>`).join("")}</optgroup>` : ""}</select>`;
     const visionNoFile = (m.info?.caps || []).some(c => c.key === "vision") && !m.mmproj;
     return `<div class="model-card ${on ? "loaded" : ""}">
       <div class="mc-head"><span class="mc-name" title="${esc(m.path)}">${esc(m.name)}</span>
         <div class="mc-status">${on ? '<span class="tag on">● carregado</span>' : ""}${extra ? `<span class="tag on" title="Carregado como modelo extra (agentes/pergunta rápida)">extra · ${(extra.device || "gpu").toUpperCase()}${extra.state === "loading" ? "…" : ""}</span>` : ""}${fitTag(m.size)}<span class="meta">${fmtSize(m.size)}</span></div></div>
-      <div class="mc-tags">${capsHTML(m.info, true)}${m.info?.params ? `<span class="meta-pill">🧩 ${esc(m.info.params)}</span>` : ""}${m.quant?.quant ? `<span class="meta-pill" title="${esc(m.quant.tip)}">${esc(m.quant.quant)} ${starsHTML(m.quant)}</span>` : ""}${m.mmproj ? '<span class="tag vis">👁 visão</span>' : ""}${m.mtp ? `<span class="tag neon" title="${esc(t("Speculative decoding ativo"))}">⚡ ${m.mtp === "ngram" ? "N-gram" : (S.media?.mtp || []).includes(m.mtp) ? "MTP" : "Draft"}</span>` : ""}${m.info?.trained?.draft_for ? `<span class="tag" title="${esc(t("Draft model treinado no Fine-tuning: já fica ligado ao modelo de origem"))}">★ draft model</span>` : ""}${m.custom ? '<span class="tag on" title="Este modelo tem parâmetros próprios">⚙ parâmetros próprios</span>' : ""}
-        ${visionNoFile ? '<span class="warn-pill" title="Este modelo tem visão, mas o arquivo mmproj não foi baixado. Baixe de novo com Incluir visão ou escolha o arquivo ao lado.">👁 sem projetor de visão (mmproj)</span>' : ""}</div>
+      <div class="mc-tags">${capsHTML(m.info, true)}${m.info?.params ? `<span class="meta-pill">${esc(m.info.params)}</span>` : ""}${m.quant?.quant ? `<span class="meta-pill" title="${esc(m.quant.tip)}">${esc(m.quant.quant)} ${starsHTML(m.quant)}</span>` : ""}${m.mmproj ? '<span class="tag vis">visão</span>' : ""}${m.mtp ? `<span class="tag neon" title="${esc(t("Speculative decoding ativo"))}">${m.mtp === "ngram" ? "N-gram" : (S.media?.mtp || []).includes(m.mtp) ? "MTP" : "Draft"}</span>` : ""}${m.info?.trained?.draft_for ? `<span class="tag" title="${esc(t("Draft model treinado no Fine-tuning: já fica ligado ao modelo de origem"))}">★ draft model</span>` : ""}${m.custom ? '<span class="tag on" title="Este modelo tem parâmetros próprios">parâmetros próprios</span>' : ""}
+        ${visionNoFile ? '<span class="warn-pill" title="Este modelo tem visão, mas o arquivo mmproj não foi baixado. Baixe de novo com Incluir visão ou escolha o arquivo ao lado.">sem projetor de visão (mmproj)</span>' : ""}</div>
       <div class="mc-actions">${vis}${acc}<span class="spacer"></span>
-        ${extra ? `<button class="btn small" data-unload-extra="${esc(m.path)}">Descarregar</button>` : ""}<button class="btn small" data-msettings="${esc(m.path)}" title="Parâmetros deste modelo (contexto, temperatura...)">⚙️</button>
+        ${extra ? `<button class="btn small" data-unload-extra="${esc(m.path)}">Descarregar</button>` : ""}<button class="btn small" data-msettings="${esc(m.path)}" title="Parâmetros deste modelo (contexto, temperatura...)">${ico("settings")}</button>
         <button class="btn small primary" data-load="${esc(m.path)}">${on ? "Recarregar" : "Carregar"}</button>
         <button class="btn small danger" data-del="${esc(m.path)}">Excluir</button></div></div>`;
-  }).join("") : '<p class="muted">Nenhum modelo ainda. Vá na aba <b>Baixar modelos</b>.</p>';
+  }).join("") : '<p class="muted">Nenhum modelo ainda. Vá na aba <b>Baixar</b>.</p>';
   if ($("#localModels").dataset.sig !== html) { $("#localModels").innerHTML = html; $("#localModels").dataset.sig = html; }
 }
 $("#localModels").addEventListener("click", async e => {
@@ -1196,7 +1191,7 @@ $("#localModels").addEventListener("click", async e => {
   if (msx) return openModelSettings(msx);
   if (ux) { await post("/api/unload", { extra: ux }); toast("Modelo extra descarregado"); return refreshStatus(); }
   try {
-    if (l) { await post("/api/load", { model: l }); $("#modelSelect").value = l; toast("Carregando modelo..."); $("#modelsModal").classList.remove("open"); }
+    if (l) { await post("/api/load", { model: l }); $("#modelSelect").value = l; toast("Carregando modelo..."); }
     if (d && confirm(t("Excluir o arquivo do modelo do disco?"))) { await post("/api/models/delete", { path: d }); toast("Modelo excluído"); }
   } catch (err) { toast(err.message, 5000); }
   refreshStatus();
@@ -1229,8 +1224,8 @@ $("#hfChips").onclick = e => { if (e.target.classList.contains("chip")) { $("#hf
 $("#hfSearchBtn").onclick = () => hfSearch($("#hfQuery").value);
 $("#hfQuery").onkeydown = e => { if (e.key === "Enter") hfSearch($("#hfQuery").value); };
 
-const CAP_FILTERS = [["vision", "👁 Visão"], ["audio", "🎧 Áudio"], ["tools", "🛠️ Codex"], ["reasoning", "🧠 Raciocínio"],
-  ["code", "💻 Programação"], ["uncensored", "🔓 Sem censura"], ["moe", "⚡ MoE rápido"], ["fits", "🖥️ Cabe na minha GPU"]];
+const CAP_FILTERS = [["vision", "Visão"], ["audio", "Áudio"], ["tools", "Codex"], ["reasoning", "Raciocínio"],
+  ["code", "Programação"], ["uncensored", "Sem censura"], ["moe", "MoE rápido"], ["fits", "Cabe na minha GPU"]];
 S.capFilter = new Set(); S.hfResults = [];
 $("#capFilters").innerHTML = '<span class="muted small-note">Filtrar:</span>' + CAP_FILTERS.map(([k, l]) => `<span class="chip" data-cap="${k}">${l}</span>`).join("");
 $("#capFilters").onclick = e => {
@@ -1244,9 +1239,9 @@ function renderHfResults() {
   const list = S.hfResults.filter(r => [...S.capFilter].every(k => k === "fits" ? fitsGpu(q4Size(r)) : (r.caps || []).some(c => c.key === k)));
   box.innerHTML = list.length ? list.map(r => `<div class="item clickable hf-item ${r.chat ? "" : "not-chat"}" data-repo="${esc(r.id)}">
       <div class="name-col"><span class="name" title="${esc(r.id)}">${esc(r.id)}</span>
-      <div class="sub">${capsHTML(r, true)}${r.params ? `<span class="meta-pill">🧩 ${esc(r.params)}</span>` : ""}${r.ctx ? `<span class="meta-pill">📏 ${esc(r.ctx)}</span>` : ""}
+      <div class="sub">${capsHTML(r, true)}${r.params ? `<span class="meta-pill">${esc(r.params)}</span>` : ""}${r.ctx ? `<span class="meta-pill">${esc(r.ctx)}</span>` : ""}
       ${r.chat && q4Size(r) ? (fitsGpu(q4Size(r)) ? '<span class="tag fit" title="Em Q4_K_M cabe inteiro na sua placa">cabe</span>' : '<span class="tag tight" title="Em Q4_K_M não cabe inteiro na VRAM: vai ficar mais lento">pesado</span>') : ""}</div></div>
-      <span class="meta">⤓ ${fmtNum(r.downloads)}<br>♥ ${fmtNum(r.likes)}</span></div>`).join("")
+      <span class="meta">↓ ${fmtNum(r.downloads)}<br>♥ ${fmtNum(r.likes)}</span></div>`).join("")
     : `<p class="muted">${S.hfResults.length ? "Nenhum resultado com esses filtros." : "Nada encontrado."}</p>`;
 }
 async function hfSearch(q) {
@@ -1266,11 +1261,11 @@ $("#hfResults").addEventListener("click", async e => {
     const best = fitting.sort((a, b) => b.stars - a.stars || a.size - b.size)[0]?.path; // entre os melhores, o menor (sobra VRAM para o contexto)
     box.innerHTML = `<div class="repo-card"><div class="row between"><b>${esc(S.selectedRepo)}</b><a href="https://huggingface.co/${esc(S.selectedRepo)}" target="_blank" rel="noopener" class="meta">ver página ↗</a></div>
       ${info ? capsHTML(info) : ""}
-      ${info && !info.chat ? `<div class="warn-box">${(info.caps || []).some(c => c.key === "imagegen") ? "🎨 Este é um modelo de <b>gerar imagens</b>, não de conversa. Use os modelos de imagem em Modelos → Mídia." : "🔎 Este modelo não serve para conversar."}</div>` : ""}
-      <p class="muted small-note">Passe o mouse nos ícones para ver o que significam. ⭐ = melhor qualidade que cabe na sua placa.</p></div>
-      ${mmproj ? `<label class="check vis-check"><input type="checkbox" id="withMmproj" checked> 👁 Incluir visão (o modelo poderá ver imagens) <small class="muted">${esc(baseName(mmproj))}</small></label>` : ""}
-      ${mtp ? `<label class="check vis-check" title="${esc(t("Os arquivos MTP não são modelos sozinhos: são cabeças de speculative decoding que funcionam junto com o modelo grande e ocupam um pouco mais de VRAM."))}"><input type="checkbox" id="withMtp" checked> ⚡ ${t("Incluir cabeça MTP (speculative decoding, +{size})", { size: fmtSize(mtp_size) })} <small class="muted">${esc(baseName(mtp))}</small></label>` : ""}` +
-      (files.length ? files.map(f => `<div class="item file-item ${f.path === best ? "best" : ""}"><div class="name-col"><span class="name" title="${esc(f.path)}">${f.path === best ? "⭐ " : ""}${esc(f.path.split("/").pop())}${f.parts > 1 ? ` <small class="muted">${t("({n} partes)", { n: f.parts })}</small>` : ""}</span>
+      ${info && !info.chat ? `<div class="warn-box">${(info.caps || []).some(c => c.key === "imagegen") ? "Este é um modelo de <b>gerar imagens</b>, não de conversa. Use os modelos de imagem em Modelos → Imagem." : "Este modelo não serve para conversar."}</div>` : ""}
+      <p class="muted small-note">Passe o mouse nas etiquetas para ver o que significam. ★ = melhor qualidade que cabe na sua placa.</p></div>
+      ${mmproj ? `<label class="check vis-check"><input type="checkbox" id="withMmproj" checked> Incluir visão (o modelo poderá ver imagens) <small class="muted">${esc(baseName(mmproj))}</small></label>` : ""}
+      ${mtp ? `<label class="check vis-check" title="${esc(t("Os arquivos MTP não são modelos sozinhos: são cabeças de speculative decoding que funcionam junto com o modelo grande e ocupam um pouco mais de VRAM."))}"><input type="checkbox" id="withMtp" checked> ${t("Incluir cabeça MTP (speculative decoding, +{size})", { size: fmtSize(mtp_size) })} <small class="muted">${esc(baseName(mtp))}</small></label>` : ""}` +
+      (files.length ? files.map(f => `<div class="item file-item ${f.path === best ? "best" : ""}"><div class="name-col"><span class="name" title="${esc(f.path)}">${f.path === best ? "★ " : ""}${esc(f.path.split("/").pop())}${f.parts > 1 ? ` <small class="muted">${t("({n} partes)", { n: f.parts })}</small>` : ""}</span>
         <div class="sub">${f.quant ? `<span class="meta-pill">${esc(f.quant)}</span>` : ""}${starsHTML(f)}<small class="muted">${esc(f.quality || "")}</small></div></div>
         ${fitTag(f.size)}<span class="meta">${fmtSize(f.size)}</span><button class="btn small ${f.path === best ? "primary" : ""}" data-dl="${esc(f.path)}">Baixar</button></div>`).join("")
         : '<p class="muted">Nenhum arquivo .gguf neste repositório.</p>');
@@ -1285,14 +1280,13 @@ $("#hfFiles").addEventListener("click", async e => {
 
 // ------------------------------------------------------------------ mídia (Whisper e imagens)
 function renderMedia() {
-  const m = S.media; const box = $("#mediaInfo");
-  if (!m) { box.innerHTML = '<p class="muted">Carregando...</p>'; return; }
+  const m = S.media; if (!m) return;
   const running = S.status.tasks.some(t => t.status === "running");
   const dis = running ? "disabled" : "";
   const w = m.whisper, im = m.image;
-  const html = `
-    <div class="media-sec">
-      <h4>🎧 Áudio e vídeo: transcrição com Whisper</h4>
+  const put = (sel, html) => { const box = $(sel); if (box.dataset.sig !== html) { box.innerHTML = html; box.dataset.sig = html; } };
+  put("#mediaVoice", `<div class="set-group">
+      <h4>Áudio e vídeo: transcrição com Whisper</h4>
       <p class="muted small-note">Transforma a fala de áudios e vídeos anexados em texto para o modelo entender. Roda no seu PC, com o whisper.cpp (licença MIT).</p>
       <div class="row wrap">
         ${w.installed ? `<span class="tag fit">✓ Runtime instalado</span><small class="muted">${esc(w.version)}</small>` : ""}
@@ -1304,10 +1298,10 @@ function renderMedia() {
         return `<div class="item"><span class="name">${esc(label)}</span>${have ? '<span class="tag fit">✓ baixado</span>' : `<button class="btn small" data-media="whisper_model:${k}" ${dis}>Baixar</button>`}</div>`;
       }).join("")}
         <div class="item"><span class="name">${esc(t("Detector de fala: pula os trechos sem voz e transcreve mais rápido (1 MB)"))}</span>${w.vad ? '<span class="tag fit">✓ baixado</span>' : `<button class="btn small" data-media="whisper_model:vad" ${dis}>Baixar</button>`}</div></div>
-    </div>
-    <div class="media-sec">
-      <h4>🎨 Geração de imagens: stable-diffusion.cpp</h4>
-      <p class="muted small-note">Use o modo <b>🎨 Imagem</b> na caixa de mensagem. O Codex também consegue criar imagens para os projetos.</p>
+    </div>`);
+  put("#mediaImage", `<div class="set-group">
+      <h4>Geração de imagens: stable-diffusion.cpp</h4>
+      <p class="muted small-note">Use o modo <b>Imagem</b> na caixa de mensagem. O Codex também consegue criar imagens para os projetos.</p>
       <div class="row wrap">
         ${im.installed ? `<span class="tag fit">✓ Runtime instalado</span><small class="muted">${esc(im.version)}</small>` : ""}
         <button class="btn small ${im.installed ? "" : "primary"}" data-media="sd:vulkan" ${dis}>${im.installed ? "Reinstalar" : "Instalar"} Vulkan (recomendado, ~30 MB)</button>
@@ -1317,13 +1311,12 @@ function renderMedia() {
       <div class="list">${Object.entries(im.presets).map(([k, p]) => `<div class="item"><span class="name"><b>${esc(p.name)}</b> <small class="muted">${esc(p.desc)}</small></span>
         ${p.installed ? '<span class="tag fit">✓ baixado</span>' : `<button class="btn small" data-media="image_preset:${k}" ${dis}>Baixar</button>`}</div>`).join("")}</div>
     </div>
-    <div class="media-sec">
-      <h4>👁 Ver imagens (visão)</h4>
+    <div class="set-group">
+      <h4>Ver imagens (visão)</h4>
       <p class="muted small-note">Para o modelo <b>enxergar</b> imagens e quadros de vídeo, ele precisa de um projetor de visão (<i>mmproj</i>). Ao baixar um modelo com visão (ex.: Gemma 3, Qwen2.5-VL, Qwen3-VL), deixe marcado "Incluir visão". Para modelos já baixados, escolha o arquivo em <b>Meus modelos</b>.</p>
-    </div>`;
-  if (box.dataset.sig !== html) { box.innerHTML = html; box.dataset.sig = html; }
+    </div>`);
 }
-$("#mediaInfo").addEventListener("click", async e => {
+for (const sel of ["#mediaImage", "#mediaVoice"]) $(sel).addEventListener("click", async e => {
   const v = e.target.dataset.media; if (!v) return;
   const [what, value] = v.split(":");
   try { await post("/api/media/install", { what, value }); toast("Download iniciado"); } catch (err) { toast(err.message, 5000); }
@@ -1331,19 +1324,29 @@ $("#mediaInfo").addEventListener("click", async e => {
 });
 
 // ------------------------------------------------------------------ tarefas
+// aparecem no alto das páginas e, resumidas, na barra de estado. As concluídas saem sozinhas; os erros, no ✕.
+S.hiddenTasks = new Set();
 function renderTasks() {
-  const html = S.status.tasks.map(t => {
+  const list = S.status.tasks.filter(x => x.status === "running" || (x.status === "error" && !S.hiddenTasks.has(x.id)));
+  const run = list.filter(x => x.status === "running"), first = run[0], chip = $("#taskChip");
+  chip.hidden = !first;
+  if (first) {
+    const pct = first.total ? ` ${Math.min(100, first.done / first.total * 100).toFixed(0)}%` : "";
+    chip.innerHTML = `${ico("download")}<span class="sb-t">${esc(trText(first.label))}</span>${pct}${run.length > 1 ? ` +${run.length - 1}` : ""}`;
+    chip.title = run.map(x => trText(x.label)).join("\n");
+  }
+  const html = list.map(t => {
     const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0;
     const info = t.status === "running" && t.kind === "tune" ? `${t.done} / ${t.total} ${t.detail ? "· " + esc(t.detail) : ""}`
       : t.status === "running" ? `${fmtSize(t.done)}${t.total ? " / " + fmtSize(t.total) + ` (${pct.toFixed(0)}%)` : ""} ${t.detail ? "· " + esc(t.detail) : ""}`
       : t.status === "done" ? window.t("Concluído") : t.status === "cancelled" ? window.t("Cancelado") : window.t("Erro: {e}", { e: esc(t.error) });
     return `<div class="task ${t.status}"><div class="row between"><span>${esc(t.label)} <span class="muted">— ${info}</span></span>
-      ${t.status === "running" ? `<button class="btn small" data-cancel="${t.id}">Cancelar</button>` : ""}</div>
+      ${t.status === "running" ? `<button class="btn small" data-cancel="${t.id}">Cancelar</button>` : `<button class="icon-btn" data-hide-task="${t.id}" title="Fechar">${ico("x")}</button>`}</div>
       <div class="bar"><div style="width:${t.status === "done" ? 100 : pct}%"></div></div></div>`;
   }).join("");
   if ($("#tasks").dataset.sig !== html) { $("#tasks").innerHTML = html; $("#tasks").dataset.sig = html; }
 }
-$("#tasks").addEventListener("click", e => { const id = e.target.dataset.cancel; if (id) post("/api/tasks/cancel", { id }).then(refreshStatus); });
+$("#tasks").addEventListener("click", e => { const h = e.target.closest("[data-hide-task]"); if (h) { S.hiddenTasks.add(h.dataset.hideTask); return renderTasks(); } const id = e.target.dataset.cancel; if (id) post("/api/tasks/cancel", { id }).then(refreshStatus); });
 
 // ------------------------------------------------------------------ motor
 function renderEngine() {
@@ -1351,13 +1354,12 @@ function renderEngine() {
   const rec = g.vendor === "nvidia" ? "cuda" : "vulkan";
   const running = st.tasks.some(t => t.kind === "engine" && t.status === "running");
   const box = (id, title, desc) => `<div class="box"><b>${title} ${id === rec ? '<span class="tag on">recomendado</span>' : ""}</b>
-    <small>${desc}${b[id] ? "<br>" + t("✅ Instalado: {v}", { v: esc(b[id].version) }) : ""}</small>
+    <small>${desc}${b[id] ? "<br>" + t("Instalado: {v}", { v: esc(b[id].version) }) : ""}</small>
     <button class="btn small ${b[id] ? "" : "primary"}" data-install="${id}" ${running ? "disabled" : ""}>${b[id] ? "Atualizar" : "Instalar"}</button></div>`;
   const html = `<p>${g.name ? `GPU detectada: <b>${esc(g.name)}</b> (${(g.vram_mb / 1024).toFixed(0)} GB VRAM)` : "Nenhuma GPU NVIDIA detectada."}</p>
     <div class="engine-card">${box("cuda", "CUDA", "Para placas NVIDIA. O mais rápido.")}${box("vulkan", "Vulkan", "Funciona em NVIDIA, AMD e Intel.")}${box("cpu", "CPU", "Sem GPU. Lento, mas funciona em qualquer PC.")}</div>
     ${strataBoxHTML(running)}
-    ${st.engine.error ? `<div class="msg" style="padding:0;max-width:none"><div class="err">${esc(st.engine.error)}</div></div>` : ""}
-    ${reaBoxHTML(running)}`;
+    ${st.engine.error ? `<div class="msg" style="padding:0;max-width:none"><div class="err">${esc(st.engine.error)}</div></div>` : ""}`;
   if ($("#engineInfo").dataset.sig !== html) { $("#engineInfo").innerHTML = html; $("#engineInfo").dataset.sig = html; }
 }
 // Strata (github.com/Niko1221/Strata): motor alternativo com modelos próprios (Qwen3.8-Flash-Next, Qwen3.6-35B-A3B)
@@ -1370,7 +1372,7 @@ function strataBoxHTML(running) {
   const famOpts = k.catalog.map(c => `<option value="${esc(c.family)}" ${c.family === fam.family ? "selected" : ""}>${esc(c.title)}</option>`).join("");
   const modOpts = fam.models.map(m => `<option value="${esc(m)}" ${m === sel.model ? "selected" : ""}>${esc(m.toUpperCase())}</option>`).join("");
   const ctxOpts = [`<option value="">${t("Contexto: automático")}</option>`].concat(k.contexts.map(c => `<option value="${esc(c)}" ${c === sel.context ? "selected" : ""}>${esc(c)}</option>`)).join("");
-  return `<div class="rea-box strata-box"><div class="rea-head"><b>🧱 Strata</b>${k.installed ? `<span class="tag fit">✅ ${esc(k.version || t("instalado"))}</span>` : ""}${on ? `<span class="tag on">${e.state === "ready" ? t("rodando") : t("iniciando...")}</span>` : ""}</div>
+  return `<div class="rea-box strata-box"><div class="rea-head"><b>Strata</b>${k.installed ? `<span class="tag fit">${esc(k.version || t("instalado"))}</span>` : ""}${on ? `<span class="tag on">${e.state === "ready" ? t("rodando") : t("iniciando...")}</span>` : ""}</div>
     <small class="muted">${t("Motor alternativo ao llama.cpp, com modelos próprios (Qwen3.8-Flash-Next e Qwen3.6-35B-A3B) que usam GPU, RAM e SSD juntos. Na primeira vez que você inicia um modelo, o Strata baixa o motor da sua placa e o modelo (dezenas de GB).")}</small>
     ${k.installed ? `<div class="row wrap"><select class="input" data-strata-sel="family">${famOpts}</select><select class="input" data-strata-sel="model">${modOpts}</select><select class="input" data-strata-sel="context">${ctxOpts}</select></div>
     <div class="row wrap">${on ? `<button class="btn small danger" data-strata="stop">${t("Parar o Strata")}</button>` : `<button class="btn small primary" data-strata="launch" ${running ? "disabled" : ""}>${t("Iniciar com o Strata")}</button>`}
@@ -1386,7 +1388,7 @@ document.addEventListener("change", e => {
 document.addEventListener("click", async e => {
   const a = e.target.closest("[data-strata]")?.dataset.strata; if (!a) return;
   try {
-    if (a === "install") { await post("/api/strata/install"); toast(t("Instalando o Strata... acompanhe o progresso no topo da janela.")); }
+    if (a === "install") { await post("/api/strata/install"); toast(t("Instalando o Strata... acompanhe o progresso na barra de baixo.")); }
     if (a === "launch") { await post("/api/strata/launch", S.strataSel); toast(t("Iniciando o Strata... o progresso aparece no log do runtime."), 5000); }
     if (a === "stop") { await post("/api/unload", {}); toast(t("Strata parado")); }
   } catch (err) { toast(err.message, 6000); }
@@ -1395,25 +1397,29 @@ document.addEventListener("click", async e => {
 // REA (engenharia reversa) como componente do motor: instala uma vez e funciona sem internet
 function reaBoxHTML(running) {
   const r = S.media?.rea; if (!r) return "";
-  return `<div class="rea-box"><div class="rea-head"><b>🔬 REA · ${t("engenharia reversa")}</b>${r.installed ? `<span class="tag fit">✅ ${esc(r.version)} · Node ${esc(r.node)}</span>` : ""}</div>
+  return `<div class="rea-box"><div class="rea-head"><b>REA · ${t("engenharia reversa")}</b>${r.installed ? `<span class="tag fit">${esc(r.version)} · Node ${esc(r.node)}</span>` : ""}</div>
     <small class="muted">${t("O Codex passa a entender programas sem o código-fonte: apps Electron/JavaScript, .exe/.dll, .NET, Go, Rust, pacotes e bancos SQLite. Baixa uma vez (~290 MB, com um Node.js portátil) e depois funciona sem internet, sem instalar nada no Windows.")}</small>
     <div class="row wrap">${r.installed ? `<button class="btn small" data-rea="install" ${running ? "disabled" : ""}>${t("Reinstalar")}</button><button class="btn small danger" data-rea="uninstall">${t("Remover")}</button>`
       : `<button class="btn small primary" data-rea="install" ${running ? "disabled" : ""}>${t("Instalar REA {v}", { v: esc(r.pinned) })}</button>`}</div></div>`;
 }
 document.addEventListener("click", async e => {
   const ra = e.target.closest("[data-rea]")?.dataset.rea; if (!ra) return;
-  if (ra === "open") { openModal("settingsModal"); return showSettingsTab("codex"); }
-  if (ra === "install") { try { await post("/api/media/install", { what: "rea", value: "install" }); toast(t("Instalando o REA... acompanhe o progresso no topo da janela.")); } catch (err) { toast(err.message, 5000); } return refreshStatus(); }
-  if (ra === "uninstall") { if (!confirm(t("Remover o REA do runtime?"))) return; await post("/api/rea/uninstall"); toast(t("REA removido")); await loadMedia(); renderEngine(); renderReaPlaces(); }
+  if (ra === "open") return go("connect/programs");
+  if (ra === "install") { try { await post("/api/media/install", { what: "rea", value: "install" }); toast(t("Instalando o REA... acompanhe o progresso na barra de baixo.")); } catch (err) { toast(err.message, 5000); } return refreshStatus(); }
+  if (ra === "uninstall") { if (!confirm(t("Remover o REA do runtime?"))) return; await post("/api/rea/uninstall"); toast(t("REA removido")); await loadMedia(); }
 });
-// o REA aparece no Motor, em Configurações → Codex e como indicador na barra do Codex
-function renderReaPlaces() {
+// o cartão do REA fica em Conexões → Programas; na barra do Codex vai só um indicador
+function renderRea() {
   const running = S.status?.tasks?.some(t => t.kind === "engine" && t.status === "running");
-  const box = $("#reaSettings"); if (box) { const h = reaBoxHTML(running); if (box.dataset.sig !== h) { box.innerHTML = h; box.dataset.sig = h; } }
+  const box = $("#reaSettings"), h = reaBoxHTML(running);
+  if (box.dataset.sig !== h) { box.innerHTML = h; box.dataset.sig = h; }
+  $("#mcpAddRea").hidden = !S.media?.rea?.installed || MCP.list.some(s => s.id === "rea");
+}
+function renderReaChip() {
   const chip = $("#reaChip"), r = S.media?.rea;
   if (chip) {
     chip.hidden = !r;
-    if (r) { chip.className = "rea-chip" + (r.installed ? " on" : ""); chip.textContent = r.installed ? "🔬 REA" : "🔬 " + t("Instalar REA");
+    if (r) { chip.className = "rea-chip" + (r.installed ? " on" : ""); chip.textContent = r.installed ? "REA" : "" + t("Instalar REA");
       chip.title = r.installed ? t("REA instalado: o Codex pode fazer engenharia reversa (sem internet). Clique para ver.") : t("Instale o REA para o Codex entender programas sem o código-fonte."); }
   }
 }
@@ -1444,12 +1450,6 @@ function cpuLabel() {
   $("#cpuLabel").textContent = pct ? t("{pct}% · {n} de {total} threads", { pct, n: Math.max(1, Math.round(n * pct / 100)), total: n }) : t("Automático ({n} threads no PC)", { n });
 }
 $("#cpuRange").oninput = cpuLabel;
-function fillQuickModels() {
-  const cur = S.status.settings.quick_model || "";
-  $("#quickModelSelect").innerHTML = '<option value="">O mesmo modelo principal do app</option>' +
-    S.status.models.map(m => `<option value="${esc(m.path)}" ${m.path === cur ? "selected" : ""}>${esc(m.name)} (${fmtSize(m.size)})</option>`).join("");
-  fillJarvisModels();
-}
 function fillJarvisModels() {
   if (!$("#jarvisModelSelect")) return;
   const cur = S.status.settings.jarvis_model || "";
@@ -1460,25 +1460,29 @@ function fillJarvisModels() {
     models.map(m => `<option value="${esc(m.path)}" ${m.path === cur ? "selected" : ""}>${esc(m.name)} (${fmtSize(m.size)})${light(m) ? " · leve" : ""}</option>`).join("");
 }
 function fillSettings(src = S.status.settings) {
-  fillQuickModels();
+  fillJarvisModels();
   src = { ...src, language: src.language || LANG };
   const f = $("#settingsForm");
-  for (const el of f.elements) if (el.name && src[el.name] !== undefined) { if (el.type === "checkbox") el.checked = !!src[el.name]; else el.value = src[el.name]; }
-  S.wsEdit = [...(S.status.settings.workspaces || [])]; renderWorkspaceList(); cpuLabel(); loadMcp(); loadMedia();
-  fillModeModels(); loadIntegration();
+  for (const el of f.elements) if (el.name && el !== document.activeElement && src[el.name] !== undefined) { if (el.type === "checkbox") el.checked = !!src[el.name]; else el.value = src[el.name]; }
+  renderWorkspaceList(); cpuLabel(); fillModeModels();
   showProviderFields(); renderStatsSummary();
 }
 function renderWorkspaceList() {
-  $("#workspaceList").innerHTML = S.wsEdit.length ? S.wsEdit.map((w, i) => `<div class="item"><span class="name" title="${esc(w)}">📁 ${esc(w)}</span><button type="button" class="btn small danger" data-ws-del="${i}">Remover</button></div>`).join("")
+  const wss = S.status.settings.workspaces || [];
+  $("#workspaceList").innerHTML = wss.length ? wss.map((w, i) => `<div class="item"><span class="name" title="${esc(w)}">${esc(w)}</span><button type="button" class="btn small danger" data-ws-del="${i}">Remover</button></div>`).join("")
     : '<p class="muted small-note">Nenhuma pasta liberada.</p>';
 }
-$("#workspaceList").onclick = e => { const i = e.target.dataset.wsDel; if (i !== undefined) { S.wsEdit.splice(+i, 1); renderWorkspaceList(); } };
-$("#addWorkspace").onclick = async () => { const d = await desktop.chooseFolder(); if (d && !S.wsEdit.includes(d)) { S.wsEdit.push(d); renderWorkspaceList(); } };
+$("#workspaceList").onclick = async e => {
+  const i = e.target.dataset.wsDel; if (i === undefined) return;
+  await saveSettings({ workspaces: S.status.settings.workspaces.filter((_, k) => k !== +i) });
+  renderWorkspaceList();
+};
+$("#addWorkspace").onclick = async () => { await addWorkspace(); renderWorkspaceList(); };
 function showProviderFields() {
   const p = $("#searchProvider").value;
   $$("[data-prov]").forEach(el => el.style.display = el.dataset.prov === p ? "" : "none");
 }
-$("#searchProvider").onchange = showProviderFields;
+$("#searchProvider").addEventListener("change", showProviderFields);
 function renderStatsSummary() {
   const g = S.status?.stats || {};
   $("#statsSummary").textContent = t("{a} gerados · {b} de entrada · {c} respostas · {d} pesquisas", { a: fmtNum(g.completion_tokens || 0), b: fmtNum((g.prompt_tokens || 0) + (g.cached_tokens || 0)), c: g.requests || 0, d: g.searches || 0 }) +
@@ -1563,38 +1567,40 @@ async function initDesktopSettings() {
     if (["ready", "manual"].includes(s.status)) desktop.installUpdate(); else showUpdate(await desktop.checkUpdates());
   };
 }
-$("#resetSettings").onclick = () => fillSettings(DEFAULTS);
-// se algum campo estiver fora do permitido, mostra qual (o navegador sozinho só destaca o campo, que pode estar fora da tela)
-// abas das Configurações
-function showSettingsTab(key) {
-  $$(".set-tab").forEach(b => b.classList.toggle("active", b.dataset.setTab === key));
-  $$(".set-pane").forEach(s => s.classList.toggle("active", s.dataset.setPane === key));
-  $(".set-body").scrollTop = 0; lsSet("setTab", key);
-  if (key === "parts") loadParts();
+$("#resetSettings").onclick = async () => {
+  if (!confirm(t("Voltar todas as configurações ao padrão? Conversas, modelos, pastas e chaves continuam."))) return;
+  if (await saveSettings(DEFAULTS)) fillSettings();
+};
+
+// Cada campo vale assim que muda: não há botão Salvar. Os campos podem estar em qualquer página (form="settingsForm").
+const RELOAD_KEYS = ["ctx_size", "gpu_layers", "kv_cache", "cpu_percent", "backend", "extra_args", "moe_cache", "prompt_cache_mb", "cpu_gentle"];
+async function saveSettings(data) {
+  const old = S.status.settings;
+  try { await api("/api/settings", { method: "PUT", body: data }); }
+  catch (err) { toast(err.message, 5000); return false; }
+  const reload = S.status.engine.state === "ready" && RELOAD_KEYS.some(k => k in data && String(old[k]) !== String(data[k]));
+  if (reload) $("#reloadBar").hidden = false;
+  toast(reload ? "Salvo. Recarregue o modelo para aplicar contexto/GPU." : "Salvo", reload ? 4000 : 1200);
+  if (!LANG_LOCKED && data.language && data.language !== LANG) { sessionStorage.setItem("goto", NAV.page + "/" + NAV.tab); setTimeout(() => setLanguage(data.language), 400); return true; }
+  await refreshStatus();
+  if (Object.keys(data).some(k => k.startsWith("api_"))) loadIntegration();
+  return true;
 }
-$(".set-nav").addEventListener("click", e => { const b = e.target.closest("[data-set-tab]"); if (b) showSettingsTab(b.dataset.setTab); });
-showSettingsTab(ls("setTab", "general"));
-$("#settingsForm").addEventListener("invalid", e => {
-  const el = e.target;
-  const pane = el.closest("[data-set-pane]"); if (pane && !pane.classList.contains("active")) showSettingsTab(pane.dataset.setPane); const label = el.closest("label")?.firstChild?.textContent?.trim() || el.name;
-  toast(`${t("Valor inválido em")} "${label}": ${el.validationMessage}`, 6000);
-  el.scrollIntoView({ block: "center" });
-}, true);
-$("#settingsForm").onsubmit = async e => {
-  e.preventDefault();
-  const data = { workspaces: S.wsEdit, mode_models: { chat: $("#mmChat").value, codex: $("#mmCodex").value, agents: $("#mmAgents").value } };
-  for (const el of e.target.elements) if (el.name) data[el.name] = el.type === "checkbox" ? el.checked : NUM_FIELDS.includes(el.name) ? Number(el.value) : el.value;
-  try {
-    const old = S.status.settings;
-    await api("/api/settings", { method: "PUT", body: data });
-    $("#settingsModal").classList.remove("open");
-    data.threads = 0; // a porcentagem de CPU substitui o antigo numero fixo de threads
-    const reloadKeys = ["ctx_size", "gpu_layers", "kv_cache", "cpu_percent", "backend", "extra_args", "moe_cache", "prompt_cache_mb", "cpu_gentle"];
-    const needReload = S.status.engine.state === "ready" && reloadKeys.some(k => String(old[k]) !== String(data[k]));
-    toast(needReload ? "Salvo. Recarregue o modelo para aplicar contexto/GPU." : "Configurações salvas");
-    if (!LANG_LOCKED && data.language && data.language !== LANG) return setTimeout(() => setLanguage(data.language), 600);
-    refreshStatus();
-  } catch (err) { toast(err.message, 5000); }
+document.addEventListener("change", async e => {
+  const el = e.target; if (el.form?.id !== "settingsForm" || !el.name) return;
+  const isNum = NUM_FIELDS.includes(el.name), back = () => { const v = S.status.settings[el.name]; if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? ""; };
+  if (!el.checkValidity()) {
+    toast(`${t("Valor inválido em")} "${el.closest("label")?.firstChild?.textContent?.trim() || el.name}": ${el.validationMessage}`, 6000);
+    return back();
+  }
+  if (isNum && el.value === "") return back();
+  if (!(await saveSettings({ [el.name]: el.type === "checkbox" ? el.checked : isNum ? Number(el.value) : el.value }))) back();
+});
+for (const id of ["mmChat", "mmCodex", "mmAgents"]) $("#" + id).onchange = () =>
+  saveSettings({ mode_models: { chat: $("#mmChat").value, codex: $("#mmCodex").value, agents: $("#mmAgents").value } });
+$("#reloadNow").onclick = async () => {
+  try { await post("/api/load", { model: S.status.engine.model }); $("#reloadBar").hidden = true; toast("Carregando modelo..."); } catch (err) { toast(err.message, 5000); }
+  refreshStatus();
 };
 
 // ------------------------------------------------------------------ backup
@@ -1616,7 +1622,7 @@ $("#restoreInput").onchange = async e => {
   try {
     const r = await fetch(`/api/restore?settings=${$("#restoreSettings").checked ? 1 : 0}`, { method: "POST", body: file });
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
-    out.textContent = t("✅ {a} conversas novas, {b} atualizadas, {c} já estavam em dia, {d} arquivos restaurados.", { a: j.added, b: j.updated, c: j.skipped, d: j.files });
+    out.textContent = t("{a} conversas novas, {b} atualizadas, {c} já estavam em dia, {d} arquivos restaurados.", { a: j.added, b: j.updated, c: j.skipped, d: j.files });
     refreshStatus(); loadBackupInfo();
   } catch (err) { out.className = "small-note err-text"; out.textContent = "⚠ " + err.message; }
 };
@@ -1625,27 +1631,27 @@ $("#restoreInput").onchange = async e => {
 async function openChatFromHash() {
   const m = location.hash.match(/chat=([\w-]+)/); if (!m) return;
   history.replaceState(null, "", location.pathname);
-  if (S.generating) return;
-  try { S.chat = await api("/api/chats/" + m[1]); renderMessages(); renderChatList(); } catch {}
+  try { await openChat(m[1]); } catch {}
 }
 window.addEventListener("hashchange", openChatFromHash);
 
 (async function init() {
   setWeb(S.web); setHub(S.hub);
-  setMode(S.mode);
+  setMode(S.mode); go("chat");
   await refreshStatus();
   loadMedia();
   loadAgents().then(updateHint);
-  loadKbs(); loadMcp();
+  loadKbs(); loadMcp(); refreshConstruct();
   renderMessages();
+  // troca de idioma: a página recarrega e volta para onde estava
+  const back = sessionStorage.getItem("goto"); if (back) { sessionStorage.removeItem("goto"); go(back); }
   await openChatFromHash();
   initDesktopSettings();
   setInterval(() => {
     if (document.hidden) return; // janela escondida na bandeja: nada para atualizar
     if (!S.generating) refreshStatus();
-    if ($("#modelsModal").classList.contains("open") && $("#tabEngine").classList.contains("active")) loadLog();
-    if ($("#modelsModal").classList.contains("open") && $("#tabMedia").classList.contains("active")) renderMedia();
+    if (onPage("models/runtime")) loadLog();
   }, 1500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.generating) refreshStatus(); });
-  $("#input").focus();
+  if (onPage("chat")) $("#input").focus();
 })();

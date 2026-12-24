@@ -74,10 +74,6 @@ $("#modelList").onclick = async e => {
   try { await post("/api/load", { model }); closePops(); } catch (err) { toast(err.message, 5000); }
   refreshStatus();
 };
-$("#modelPop .mp-foot").onclick = e => {
-  const b = e.target.closest("[data-mp]"); if (!b) return;
-  closePops(); openModal("modelsModal"); switchTab(b.dataset.mp === "hf" ? "tabHF" : "tabLocal");
-};
 $("#statusPill").addEventListener("click", () => { if (S.status?.engine.state === "error") closePops(); }); // o app.js abre o registro do runtime
 arrowNav($("#modelPop"), "button:not(:disabled)");
 
@@ -85,8 +81,8 @@ arrowNav($("#modelPop"), "button:not(:disabled)");
 let setupSig = "";
 function renderShell() {
   const title = $("#chatTitle"), c = S.chat;
-  title.hidden = !c?.messages.length;
-  if (c && title.textContent !== (c.title || "")) title.textContent = c.title || t("Sem título");
+  title.hidden = !c?.messages.length || NAV.page !== "chat";
+  if (c && title.textContent !== chatName(c)) title.textContent = chatName(c) || t("Sem título");
   $("#exportBtn").hidden = title.hidden;
   if (S.status) {
     renderModelBtn();
@@ -143,12 +139,13 @@ const SLASH = [
   ["agentes", "Mudar para o modo Agentes", "agents", () => setMode("agents"), () => partOn("agents")],
   ["web", "Ligar ou desligar a pesquisa na web", "globe", () => $("#webBtn").click(), () => S.mode === "chat"],
   ["refazer", "Gerar de novo a última resposta", "refresh", () => $('.msg.last [data-act="regen"]').click(), () => !!$('.msg.last [data-act="regen"]')],
-  ["base", "Abrir as bases de documentos (RAG)", "book", () => openModal("kbModal"), () => partOn("rag")],
+  ["base", "Abrir as bases de documentos (RAG)", "book", () => go("docs"), () => partOn("rag")],
   ["exportar", "Exportar conversa (.md)", "download", () => $("#exportBtn").click(), () => !!S.chat?.messages.length],
   ["liberar", "Descarregar todos os modelos", "stop", () => post("/api/unload", { all: true }).then(refreshStatus)],
-  ["carregar", "Escolher o que carregar", "toggles", () => { openModal("settingsModal"); showSettingsTab("parts"); }],
-  ["config", "Abrir Configurações", "settings", () => openModal("settingsModal")],
-  ["atalhos", "Atalhos de teclado", "keyboard", () => openModal("keysModal")],
+  ["carregar", "Escolher o que carregar", "toggles", () => go("settings/parts")],
+  ["conexoes", "Abrir Conexões", "plug", () => go("connect")],
+  ["config", "Abrir Configurações", "settings", () => go("settings")],
+  ["atalhos", "Atalhos de teclado", "keyboard", () => go("settings/keys")],
 ].map(([name, label, icon, run, when]) => ({ name, label, icon, run, when }));
 const SL = { items: [], sel: 0 };
 function closeSlash() { $("#slashMenu").hidden = true; }
@@ -202,14 +199,22 @@ $(".composer-box").addEventListener("mousedown", e => { if (e.target.matches(".c
 // ------------------------------------------------------------------ atalhos
 const KEYS = [
   ["Conversa", [["Enter", "Enviar"], ["Shift+Enter", "Quebrar linha"], ["Esc", "Parar a resposta ou fechar a janela aberta"], ["↑", "Trazer de volta o último pedido (com o campo vazio)"], ["/", "Lista de comandos"], ["Ctrl+N", "Nova conversa"]]],
-  ["Navegação", [["Ctrl+K", "Paleta de comandos"], ["Ctrl+M", "Escolher e carregar o modelo"], ["Ctrl+1 … 4", "Chat, Codex, Imagem e Agentes"], ["Ctrl+B", "Mostrar/ocultar conversas"], ["Ctrl+I", "Painel do sistema"], ["Ctrl+,", "Abrir Configurações"], ["Ctrl+/", "Atalhos de teclado"]]],
+  ["Navegação", [["Ctrl+K", "Paleta de comandos"], ["Ctrl+M", "Escolher e carregar o modelo"], ["Ctrl+1 … 4", "Chat, Codex, Imagem e Agentes"], ["Ctrl+5", "Sprites"], ["Ctrl+B", "Mostrar/ocultar conversas"], ["Ctrl+I", "Painel do sistema"], ["Ctrl+,", "Abrir Configurações"], ["Ctrl+/", "Atalhos de teclado"]]],
 ];
-$("#keysBody").innerHTML = KEYS.map(([h, rows]) => `<h4>${esc(t(h))}</h4><div class="keys">${rows.map(([k, l]) => `<span>${esc(t(l))}</span><span>${k.split("+").map(x => `<kbd>${esc(x)}</kbd>`).join(" ")}</span>`).join("")}</div>`).join("");
+$("#keysBody").innerHTML = KEYS.map(([h, rows]) => `<div class="set-group"><h4>${esc(t(h))}</h4><div class="keys">${rows.map(([k, l]) => `<span>${esc(t(l))}</span><span>${k.split("+").map(x => `<kbd>${esc(x)}</kbd>`).join(" ")}</span>`).join("")}</div></div>`).join("");
 document.addEventListener("keydown", e => {
   if (!e.ctrlKey || e.altKey) return;
-  if (e.key === "/") { e.preventDefault(); $("#keysModal").classList.contains("open") ? $("#keysModal").classList.remove("open") : openModal("keysModal"); }
-  else if (e.key === ",") { e.preventDefault(); openModal("settingsModal"); }
+  if (e.key === "/") { e.preventDefault(); go(onPage("settings/keys") ? "chat" : "settings/keys"); }
+  else if (e.key === ",") { e.preventDefault(); go("settings"); }
   else if (e.key.toLowerCase() === "m") { e.preventDefault(); toggleModelPop(); }
 }, true);
 
 renderShell();
+
+// ------------------------------------------------------------------ cor de destaque (Configurações → Geral)
+function renderAccents() {
+  const cur = document.documentElement.dataset.accent;
+  $("#accentPick").innerHTML = Object.entries(ACCENTS).map(([k, [name, c]]) => `<button type="button" data-accent-set="${k}" class="${k === cur ? "on" : ""}" style="--c:${c}" title="${esc(t(name))}" aria-label="${esc(t(name))}" aria-pressed="${k === cur}"></button>`).join("");
+}
+$("#accentPick").onclick = e => { const b = e.target.closest("[data-accent-set]"); if (b) { lsSet("accent", b.dataset.accentSet); applyAccent(); renderAccents(); } };
+renderAccents();

@@ -22,15 +22,14 @@ function benchHTML(b) {
   if (!b?.rows?.length) return "";
   const same = (x, y) => x.ubatch === y.ubatch && x.kv === y.kv;
   return `<div class="tbl"><table><thead><tr><th>${esc(t("Ajuste medido"))}</th><th>${esc(t("Leitura"))}</th><th>${esc(t("Escrita"))}</th></tr></thead><tbody>` +
-    b.rows.map(x => `<tr><td>${same(x, b.best) ? "⭐ " : ""}${esc(t("lote {n}", { n: x.ubatch }))}${x.kv !== "f16" ? " · " + esc(t("8 bits")) : ""}</td><td>${esc(x.pp)} tok/s</td><td>${esc(x.tg)} tok/s</td></tr>`).join("") +
-    (b.moe ? ["off", "on"].map(m => `<tr><td>${b.moe.choice === m ? "⭐ " : ""}${esc(t(m === "on" ? "com cache de especialistas" : "sem cache de especialistas"))}</td><td></td><td>${b.moe[m] ? esc(b.moe[m]) + " tok/s" : "–"}</td></tr>`).join("") : "") + "</tbody></table></div>";
+    b.rows.map(x => `<tr><td>${same(x, b.best) ? "★ " : ""}${esc(t("lote {n}", { n: x.ubatch }))}${x.kv !== "f16" ? " · " + esc(t("8 bits")) : ""}</td><td>${esc(x.pp)} tok/s</td><td>${esc(x.tg)} tok/s</td></tr>`).join("") +
+    (b.moe ? ["off", "on"].map(m => `<tr><td>${b.moe.choice === m ? "★ " : ""}${esc(t(m === "on" ? "com cache de especialistas" : "sem cache de especialistas"))}</td><td></td><td>${b.moe[m] ? esc(b.moe[m]) + " tok/s" : "–"}</td></tr>`).join("") : "") + "</tbody></table></div>";
 }
 $("#msTune").onclick = async () => {
   if (!confirm(t("O teste descarrega os modelos e usa a placa por alguns minutos. Feche jogos antes. Começar?"))) return;
   try {
     await post("/api/models/tune", { model: MS.model });
     $("#modelSettingsModal").classList.remove("open");
-    openModal("modelsModal");
     toast(t("Teste iniciado. O andamento aparece em Modelos."), 5000);
     refreshStatus();
   } catch (e) { toast(e.message, 6000); }
@@ -55,7 +54,7 @@ function checkpointHTML(msg) {
   const c = msg.checkpoint; if (!c?.changes?.length) return "";
   const parts = ["created", "modified", "deleted"].map(s => [s, c.changes.filter(x => x.status === s).length]).filter(x => x[1])
     .map(([s, n]) => t(`{n} ${CKPT_LABEL[s]}(s)`, { n }));
-  return `<div class="ckpt ${c.undone ? "undone" : ""}">📁 ${parts.join(" · ")}${c.undone ? ` · <b>${t("alterações desfeitas")}</b>` : ""}</div>`;
+  return `<div class="ckpt ${c.undone ? "undone" : ""}">${parts.join(" · ")}${c.undone ? ` · <b>${t("alterações desfeitas")}</b>` : ""}</div>`;
 }
 function colorDiff(text) {
   return text.split("\n").map(l => {
@@ -92,7 +91,7 @@ const KB = { list: [], embed: "", pdf: null, busy: false };
 async function loadKbs() {
   try { const r = await api("/api/kb"); KB.list = r.bases; KB.embed = r.embed_model; } catch { return; }
   renderKbSelect();
-  if ($("#kbModal").classList.contains("open")) renderKb();
+  if (onPage("docs")) renderKb();
   if (!KB.busy && partOn("rag")) { const p = KB.list.find(k => k.pending_pdfs && k.status !== "indexando"); if (p) processPendingPdfs(p.id); }
 }
 function renderKbSelect() {
@@ -119,8 +118,8 @@ function renderKb() {
     running.map(x => `<div class="task running"><span>${esc(x.label)} <span class="muted">— ${x.total ? `${x.done}/${x.total}` : ""} ${esc(x.detail || "")}</span></span>
       <div class="bar"><div style="width:${x.total ? Math.min(100, x.done / x.total * 100) : 0}%"></div></div></div>`).join("");
   const html = KB.list.length ? KB.list.map(k => `<div class="kb-item" data-kb="${k.id}">
-      <div class="row between"><b class="kb-name">📚 ${esc(k.name)}</b><span class="meta">${esc(kbStatus(k))}</span></div>
-      <div class="kb-folders">${k.folders.map(f => `<span class="kb-folder" title="${esc(f)}">📁 ${esc(baseName(f))}<button class="att-x" data-kb-rmfolder="${esc(f)}" title="${t("Remover")}">✕</button></span>`).join("") || `<small class="muted">${t("Nenhuma pasta.")}</small>`}</div>
+      <div class="row between"><b class="kb-name">${esc(k.name)}</b><span class="meta">${esc(kbStatus(k))}</span></div>
+      <div class="kb-folders">${k.folders.map(f => `<span class="kb-folder" title="${esc(f)}">${esc(baseName(f))}<button class="att-x" data-kb-rmfolder="${esc(f)}" title="${t("Remover")}">${ico("x")}</button></span>`).join("") || `<small class="muted">${t("Nenhuma pasta.")}</small>`}</div>
       <div class="row wrap"><button class="btn small" data-kb-act="folder">+ ${t("Pasta")}</button>
         <button class="btn small primary" data-kb-act="index" ${KB.embed && k.folders.length && k.status !== "indexando" ? "" : "disabled"}>${k.indexed ? t("Atualizar índice") : t("Indexar")}</button>
         <button class="btn small" data-kb-act="rename">${t("Renomear")}</button><button class="btn small danger" data-kb-act="delete">${t("Excluir")}</button></div></div>`).join("")
@@ -189,11 +188,11 @@ async function processPendingPdfs(id) {
 
 function kbBoxHTML(k, streaming) {
   const name = esc(k.name || "");
-  if (k.stage === "searching" || k.stage === "loading") return `<div class="web-box kb-box"><span class="status">📚 ${t("Consultando {name}...", { name })}</span></div>`;
-  if (k.stage === "error") return `<div class="web-box kb-box"><span class="status err">📚 ${esc(trText(k.text))}</span></div>`;
-  if (!k.sources?.length) return `<div class="web-box kb-box"><span class="status">📚 ${t("Nada relevante encontrado em {name}", { name })}</span></div>`;
+  if (k.stage === "searching" || k.stage === "loading") return `<div class="web-box kb-box"><span class="status">${t("Consultando {name}...", { name })}</span></div>`;
+  if (k.stage === "error") return `<div class="web-box kb-box"><span class="status err">${esc(trText(k.text))}</span></div>`;
+  if (!k.sources?.length) return `<div class="web-box kb-box"><span class="status">${t("Nada relevante encontrado em {name}", { name })}</span></div>`;
   const items = k.sources.map(s => `<li><a href="#" data-kb-open="${esc(s.path)}" title="${esc(s.path)}">${esc(s.file)}</a><small>${t("linhas {l}", { l: s.lines })} · ${Math.round(s.score * 100)}%</small></li>`).join("");
-  return `<details class="web-box kb-box"${streaming ? " open" : ""}><summary>📚 ${t("RAG: {name} · {n} chunks", { name, n: k.sources.length })}</summary><ol>${items}</ol></details>`;
+  return `<details class="web-box kb-box"${streaming ? " open" : ""}><summary>${t("RAG: {name} · {n} chunks", { name, n: k.sources.length })}</summary><ol>${items}</ol></details>`;
 }
 function linkDocCitations(html, sources) {
   if (!sources?.length) return html;
@@ -230,7 +229,7 @@ async function maybeSummarize() {
       : (m.content || "") + (m.attachments || []).map(a => a.kind === "text" ? `\n[arquivo ${a.name}]\n${(a.text || "").slice(0, 3000)}` : `\n[${a.kind}: ${a.name}]`).join(""),
   }));
   if (S.chat.summary) part.unshift({ role: "assistant", content: "Resumo da parte anterior:\n" + S.chat.summary.text });
-  $("#hint").textContent = t("📝 Resumindo a conversa anterior para caber no contexto...");
+  $("#hint").textContent = t("Resumindo a conversa anterior para caber no contexto...");
   try {
     const r = await post("/api/summarize", { messages: part });
     S.chat.summary = { upto, text: r.summary, at: Date.now() / 1000 };
@@ -239,5 +238,5 @@ async function maybeSummarize() {
   updateHint();
 }
 function summaryDividerHTML(s) {
-  return `<div class="summary-divider"><details><summary>📝 ${t("As mensagens acima foram resumidas para caber no contexto")}</summary><div class="summary-text">${md(s.text)}</div></details></div>`;
+  return `<div class="summary-divider"><details><summary>${t("As mensagens acima foram resumidas para caber no contexto")}</summary><div class="summary-text">${md(s.text)}</div></details></div>`;
 }

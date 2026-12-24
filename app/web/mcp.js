@@ -1,8 +1,8 @@
 "use strict";
-// Ferramentas MCP: lista de servidores (Configurações), seleção no Codex e nos agentes.
+// Programas que a IA usa por MCP: lista em Conexões → Programas (inclusive o Arasaka Construct), seleção no Codex e nos agentes.
 // Carregado antes do app.js; só usa S/app.js quando as funções são chamadas.
 
-const MCP = { list: [], roblox: false, busy: {} };
+const MCP = { list: [], roblox: false, busy: {}, construct: null };
 const mcpEnabled = () => MCP.list.filter(s => s.enabled);
 const mcpName = id => (MCP.list.find(s => s.id === id) || {}).name || id;
 
@@ -10,6 +10,7 @@ async function loadMcp() {
   try { const r = await api("/api/mcp"); MCP.list = r.servers; MCP.roblox = r.roblox_detected; } catch { return; }
   renderMcpList();
   if (typeof renderModeBars === "function") renderModeBars();
+  if (S.status) renderChips();
 }
 async function saveMcp(list) {
   try { const r = await api("/api/mcp", { method: "PUT", body: { servers: list } }); MCP.list = r.servers; }
@@ -40,15 +41,15 @@ function mcpStateHTML(s) {
 function renderMcpList() {
   const box = $("#mcpList"); if (!box) return;
   box.innerHTML = MCP.list.length ? MCP.list.map(s => `<div class="item mcp-item" data-mcp="${esc(s.id)}">
-      <div class="mcp-main"><div class="mcp-title"><b>${s.id === "roblox" ? "🟦" : s.id === "construct" ? "🕹️" : "🔌"} ${esc(s.name)}</b>${s.builtin ? ` <small class="muted">${t("(automático)")}</small>` : ""} ${mcpStateHTML(s)}</div>
+      <div class="mcp-main"><div class="mcp-title"><b>${esc(s.name)}</b>${s.builtin ? ` <small class="muted">${t("(automático)")}</small>` : ""} ${mcpStateHTML(s)}</div>
         <small class="muted mcp-cmd" title="${esc(s.url || s.command_line)}">${esc(s.url || s.command_line)}</small>
-        ${s.id === "construct" ? `<small class="muted">${s.project ? t("Projeto: {p}", { p: s.project }) : t("Sem projeto aberto")} · <a href="#" data-open-sprites>${t("trocar")}</a></small>` : ""}
+        ${s.id === "construct" ? constructHTML() : ""}
         ${mcpToolsHTML(s)}
         <div class="mcp-opts"><label class="check"><input type="checkbox" data-mcp-opt="enabled" ${s.enabled ? "checked" : ""}> ${t("Usar no Codex")}</label>
           <label class="check" title="${esc(t("Sem isso, o app pede sua confirmação antes de cada ação que altera algo (ferramentas só de leitura não pedem)."))}"><input type="checkbox" data-mcp-opt="auto_approve" ${s.auto_approve ? "checked" : ""}> ${t("Não pedir confirmação")}</label></div></div>
-      <div class="mcp-btns"><button type="button" class="btn small" data-mcp-act="test">${t("Testar")}</button>${s.builtin ? "" : `<button type="button" class="btn small danger" data-mcp-act="del">${t("Remover")}</button>`}</div>
+      <div class="mcp-btns"><button type="button" class="btn small" data-mcp-act="test">${s.id === "construct" ? t("Reconectar") : t("Testar")}</button>${s.builtin ? "" : `<button type="button" class="btn small danger" data-mcp-act="del">${t("Remover")}</button>`}</div>
     </div>`).join("") : `<p class="muted small-note">${t("Nenhum servidor MCP.")}</p>`;
-  $("#mcpAddRea").hidden = MCP.list.some(s => s.id === "rea");
+  if (MCP.construct && !MCP.construct.installed) box.insertAdjacentHTML("beforeend", `<p class="muted small-note">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Central (aba Apps); a IA local conecta sozinha depois.")}</p>`);
   const rb = $("#mcpAddRoblox");
   rb.hidden = MCP.list.some(s => s.id === "roblox");
   rb.disabled = !MCP.roblox; rb.title = MCP.roblox ? "" : t("Roblox Studio não encontrado neste PC.");
@@ -58,6 +59,7 @@ $("#mcpList").addEventListener("toggle", e => {
   const d = e.target.closest?.("[data-mcp-tools]"); if (d) (MCP.open ||= {})[d.dataset.mcpTools] = d.open;
 }, true);
 $("#mcpList").addEventListener("change", e => {
+  if (e.target.id === "constructProject") return setConstructProject(e.target.value);
   const tool = e.target.dataset.mcpTool;
   if (tool) {
     const s = MCP.list.find(x => x.id === e.target.closest("[data-mcp]").dataset.mcp);
@@ -74,12 +76,20 @@ $("#mcpList").addEventListener("click", async e => {
     const id = e.target.closest("[data-mcp]").dataset.mcp;
     return setMcpTools(id, sel === "all" ? null : sel === "none" ? [] : (MCP.list.find(s => s.id === id)?.profiles?.[sel] || []));
   }
-  if (e.target.closest("[data-open-sprites]")) { e.preventDefault(); document.querySelector("#settingsModal")?.classList.remove("open"); return openSprites(true); }
+  if (e.target.closest("[data-construct-pick]")) {
+    const dir = desktop?.chooseFolder ? await desktop.chooseFolder() : prompt(t("Pasta do projeto (a que tem project.luau):"));
+    return dir && setConstructProject(dir);
+  }
   const act = e.target.closest("[data-mcp-act]")?.dataset.mcpAct; if (!act) return;
   const id = e.target.closest("[data-mcp]").dataset.mcp;
   if (act === "del") {
     if (!confirm(t("Remover \"{name}\"?", { name: mcpName(id) }))) return;
     return saveMcp(MCP.list.filter(s => s.id !== id));
+  }
+  if (act === "test" && id === "construct") { // reabre o editor e conecta de novo
+    MCP.busy[id] = true; renderMcpList();
+    try { await post("/api/construct/connect"); } catch (err) { toast(trText(err.message), 5000); }
+    delete MCP.busy[id]; await refreshConstruct(); return loadMcp();
   }
   if (act === "test") {
     MCP.busy[id] = true; renderMcpList();
@@ -89,11 +99,37 @@ $("#mcpList").addEventListener("click", async e => {
     delete MCP.busy[id]; renderMcpList();
   }
 });
+// ------------------------------------------------------------------ Arasaka Construct
+// Conecta sozinho quando o app abre; aqui ficam o projeto usado e os avisos. Os sprites vão para este projeto.
+function constructHTML() {
+  const c = MCP.construct; if (!c?.installed) return "";
+  const recent = [...new Set([...(c.recent || []), ...(c.project ? [c.project] : [])])];
+  return `${c.state === "pronto" && !c.can_sprites ? `<div class="warn-box">${t("Este Construct é antigo e não recebe imagens. Atualize-o pela Central para enviar sprites.")}</div>` : ""}
+    <div class="row construct-row"><span class="muted">${t("Projeto")}</span><select id="constructProject" class="input">${recent.map(p => `<option value="${esc(p)}" ${p === c.project ? "selected" : ""}>${esc(p.split(/[\\/]/).pop())} — ${esc(p)}</option>`).join("") || `<option value="">${t("(nenhum projeto recente)")}</option>`}</select>
+      <button type="button" class="btn small" data-construct-pick>${t("Outra pasta…")}</button></div>
+    <small class="muted">${c.project_choice ? t("Escolhido por você.") : t("Sem escolha: usa o projeto aberto por último no editor.")}</small>`;
+}
+let conTimer, conTries = 0;
+async function refreshConstruct() {
+  clearTimeout(conTimer);
+  let c; try { c = await api("/api/construct"); } catch { conTimer = setTimeout(refreshConstruct, 15000); return; }
+  // enquanto conecta (logo depois de abrir o app), olha de novo em seguida
+  conTimer = setTimeout(refreshConstruct, c.installed && c.state !== "pronto" && c.state !== "erro" && conTries++ < 20 ? 1500 : 15000);
+  const before = JSON.stringify(MCP.construct); MCP.construct = c;
+  if (before !== JSON.stringify(c)) loadMcp();
+}
+async function setConstructProject(path) {
+  try { await post("/api/construct/project", { path }); toast(t("Projeto do Construct: {p}", { p: path.split(/[\\/]/).pop() })); }
+  catch (err) { toast(trText(err.message), 5000); }
+  setTimeout(refreshConstruct, 1500);
+}
+
+
 const PROFILE_LABEL = { essentials: "Essenciais", windows: "Windows completo" };
 $("#mcpAddRea").onclick = async () => {
   const b = $("#mcpAddRea"); b.disabled = true;
   try {
-    const r = await post("/api/mcp/preset", { kind: "rea" }); MCP.list = r.servers; renderMcpList(); renderModeBars();
+    const r = await post("/api/mcp/preset", { kind: "rea" }); MCP.list = r.servers; renderMcpList(); renderModeBars(); renderRea();
     toast(t("REA adicionado como servidor MCP (usa a cópia instalada no runtime, sem internet)."), 6000);
   } catch (e) { toast(trText(e.message), 6000); }
   b.disabled = false;
@@ -134,3 +170,4 @@ function mcpArgsHTML(args) {
   if (Object.keys(rest).length) h = `<pre class="tool-out">${esc(JSON.stringify(rest, null, 2))}</pre>` + h;
   return h;
 }
+$("#mcpSelf").textContent = `claude mcp add --transport http mikoshi ${location.origin}/mcp`;

@@ -129,7 +129,7 @@ class Fit:
                 if not is_overflow(e):
                     raise
                 if attempt or not self.fit(messages, hard=True):
-                    raise RuntimeError("A tarefa não cabe no contexto do modelo. Aumente o contexto em Configurações → Modelo e runtime, "
+                    raise RuntimeError("A tarefa não cabe no contexto do modelo. Aumente o contexto em Modelos → Desempenho, "
                                        f"peça uma parte menor ou comece uma conversa nova. ({e})") from None
                 self.sent = self.chars(messages)
                 if on_shrink:

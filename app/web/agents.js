@@ -1,16 +1,16 @@
 "use strict";
 // Agentes e pipes (modo Agentes, 2.0): o subagente vive no seletor do compositor (como o Codex tem a pasta);
-// aqui ficam o editor (🤖 Agentes) e o executor do pipe.
+// aqui ficam o editor (Agentes) e o executor do pipe.
 // Carregado antes do app.js; as funções só usam S/app.js quando são chamadas.
 
 const AG = { doc: { agents: [], groups: [] }, edit: null, draft: null };
 const AGENT_COLORS = ["#7c6cf2", "#4fc3f7", "#3ecf8e", "#f2b84b", "#f2686a", "#e07cf2", "#9aa0b4"];
 const AGENT_ICONS = ["🤖", "🧮", "✏️", "✅", "🔎", "📝", "🧐", "💻", "🗺️", "🔍", "🎨", "📊", "🧠", "💬", "📚", "⚖️", "🛡️", "🌐"];
 const AG_TOOLS = [
-  { key: "files", icon: "📁", label: "Arquivos", tip: "Lê e escreve arquivos na pasta de trabalho do pipe (texto, código, markdown, json...)" },
-  { key: "mcp", icon: "🔌", label: "MCP", tip: "Usa os programas MCP marcados abaixo (ex.: Roblox Studio)" },
-  { key: "web", icon: "🌐", label: "Web", tip: "Pesquisa na web antes de responder" },
-  { key: "kb", icon: "📚", label: "Base RAG", tip: "Consulta uma base de conhecimento (escolha abaixo)" },
+  { key: "files", label: "Arquivos", tip: "Lê e escreve arquivos na pasta de trabalho do pipe (texto, código, markdown, json...)" },
+  { key: "mcp", label: "MCP", tip: "Usa os programas MCP marcados abaixo (ex.: Roblox Studio)" },
+  { key: "web", label: "Web", tip: "Pesquisa na web antes de responder" },
+  { key: "kb", label: "Base RAG", tip: "Consulta uma base de conhecimento (escolha abaixo)" },
 ];
 const agentById = id => AG.doc.agents.find(a => a.id === id);
 const groupById = id => AG.doc.groups.find(g => g.id === id);
@@ -23,18 +23,18 @@ const agentTools = a => (a.tools || []).concat(a.mcp?.length ? ["mcp"] : []);
 function modelOptions(sel) {
   const models = S.status?.models || [];
   return '<option value="">Modelo principal (o carregado no topo)</option>' + models.map(m =>
-    `<option value="${esc(m.path)}" ${m.path === sel ? "selected" : ""}>${esc(m.name)} ${capIcons(m.info)} (${fmtSize(m.size)})</option>`).join("") +
+    `<option value="${esc(m.path)}" ${m.path === sel ? "selected" : ""}>${esc(m.name)} (${fmtSize(m.size)})</option>`).join("") +
     (sel && !models.some(m => m.path === sel) ? `<option value="${esc(sel)}" selected>⚠ ${esc(modelNameOf(sel))} (não encontrado)</option>` : "");
 }
 
 async function loadAgents() {
   try { AG.doc = await api("/api/agents"); } catch { return; }
   renderAgentSelect();
-  if ($("#agentsModal").classList.contains("open")) renderAgentsModal();
+  if (onPage("agents")) renderAgentsPage();
 }
 async function saveAgentsDoc(msg) {
   AG.doc = await api("/api/agents", { method: "PUT", body: AG.doc });
-  renderAgentSelect(); renderAgentsModal();
+  renderAgentSelect(); renderAgentsPage();
   if (msg) toast(msg);
 }
 
@@ -45,7 +45,7 @@ function renderAgentSelect() {
   const g = AG.doc.groups.map(x => `<option value="g:${x.id}">${esc(x.icon)} ${esc(x.name)} · ${t("{n} etapas", { n: x.steps.length })}</option>`).join("");
   const a = AG.doc.agents.map(x => `<option value="a:${x.id}">${esc(x.icon)} ${esc(x.name)}</option>`).join("");
   const html = (g ? `<optgroup label="Pipes">${g}</optgroup>` : "") + (a ? `<optgroup label="Subagentes">${a}</optgroup>` : "")
-    || '<option value="">Nenhum agente: clique em ⚙️</option>';
+    || '<option value="">Nenhum agente ainda.</option>';
   if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
   if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
   agentKeepAlive();
@@ -66,16 +66,16 @@ function agentKeepAlive() {
 }
 function agentsHint() {
   const s = currentAgentSel();
-  if (s.group) return `👥 ${s.group.name}: ` + s.group.steps.map(st => { const a = agentById(st.agent); return a ? `${a.icon} ${a.name}${st.role === "validator" ? " " + t("(valida)") : ""}` : ""; }).join(" → ");
+  if (s.group) return `${s.group.name}: ` + s.group.steps.map(st => { const a = agentById(st.agent); return a ? `${a.icon} ${a.name}${st.role === "validator" ? " " + t("(valida)") : ""}` : ""; }).join(" → ");
   if (s.agent) return `${s.agent.icon} ` + t("Conversando com o subagente {name}.", { name: s.agent.name });
-  return t("Crie um subagente ou pipe no ⚙️ ao lado.");
+  return t("Crie um subagente ou pipe no botão ao lado.");
 }
 
 // ------------------------------------------------------------------ janela de edição
-function renderAgentsModal() {
+function renderAgentsPage() {
   const ed = AG.edit;
   $("#agentList").innerHTML = AG.doc.agents.map(a => `<div class="item clickable ${ed?.type === "agent" && ed.id === a.id ? "sel" : ""}" data-edit="agent:${esc(a.id)}">
-      <span class="ag-dot" style="--c:${esc(a.color)}">${esc(a.icon)}</span><div class="name-col"><span class="name">${esc(a.name)}</span><small class="muted ag-model">${esc(agentModelName(a))}</small></div>${a.web ? '<span title="Pode pesquisar na web">🌐</span>' : ""}${(a.tools || []).includes("files") ? '<span title="Lê e escreve arquivos">📁</span>' : ""}${a.mcp?.length ? `<span title="${esc(a.mcp.map(mcpName).join(", "))}">🔌</span>` : ""}</div>`).join("")
+      <span class="ag-dot" style="--c:${esc(a.color)}">${esc(a.icon)}</span><div class="name-col"><span class="name">${esc(a.name)}</span><small class="muted ag-model">${esc(agentModelName(a))}</small></div>${a.web ? '<span class="cap" title="Pode pesquisar na web">web</span>' : ""}${(a.tools || []).includes("files") ? '<span class="cap" title="Lê e escreve arquivos">arquivos</span>' : ""}${a.mcp?.length ? `<span class="cap" title="${esc(a.mcp.map(mcpName).join(", "))}">MCP</span>` : ""}</div>`).join("")
     || '<p class="muted small-note">Nenhum agente ainda.</p>';
   $("#groupList").innerHTML = AG.doc.groups.map(g => `<div class="item clickable ${ed?.type === "group" && ed.id === g.id ? "sel" : ""}" data-edit="group:${esc(g.id)}">
       <span class="ag-dot" style="--c:#4a4d60">${esc(g.icon)}</span><span class="name">${esc(g.name)}</span><span class="meta">${g.steps.length}</span></div>`).join("")
@@ -87,13 +87,13 @@ function renderAgentEditor() {
   const box = $("#agentEditor"); const d = AG.draft;
   if (!d) {
     box.innerHTML = `<div class="ag-intro"><h3>Como funciona</h3>
-      <p><b>🤖 Subagente</b>: um agente com uma <b>função</b> (instruções) só dele, com as <b>ferramentas</b> que ele usa
-      (arquivos, MCP, web, base RAG). Escolhido no seletor ao lado do modo 👥, ele responde direto no chat.</p>
-      <p><b>👥 Pipe</b>: uma sequência de subagentes. Cada um recebe o pedido <b>e o trabalho dos anteriores</b>;
+      <p><b>Subagente</b>: um agente com uma <b>função</b> (instruções) só dele, com as <b>ferramentas</b> que ele usa
+      (arquivos, MCP, web, base RAG). Escolhido no seletor ao lado do modo Agentes, ele responde direto no chat.</p>
+      <p><b>Pipe</b>: uma sequência de subagentes. Cada um recebe o pedido <b>e o trabalho dos anteriores</b>;
       dentro de um pipe eles podem se <b>delegar</b> (ferramenta task) e entregam com <b>done</b>.</p>
-      <p><b>✅ Validador</b>: marque uma etapa como validador. Se ela <b>reprovar</b>, a etapa anterior refaz com o
+      <p><b>Validador</b>: marque uma etapa como validador. Se ela <b>reprovar</b>, a etapa anterior refaz com o
       feedback e o validador confere de novo.</p>
-      <p class="muted">Comece por um modelo pronto ao lado (ex.: 🧮 Matemática) e edite como quiser.</p></div>`;
+      <p class="muted">Comece por um modelo pronto ao lado (ex.: Matemática) e edite como quiser.</p></div>`;
     return;
   }
   if (AG.edit.type === "agent") {
@@ -104,9 +104,9 @@ function renderAgentEditor() {
         <label>Ícone <div class="icon-pick">${AGENT_ICONS.map(i => `<button type="button" class="${i === d.icon ? "on" : ""}" data-icon="${i}">${i}</button>`).join("")}
           <input class="input icon-input" id="agIcon" value="${esc(d.icon)}" maxlength="8" title="Ou digite/cole outro emoji"></div></label>
         <label>Cor <div class="color-pick">${AGENT_COLORS.map(c => `<button type="button" class="${c === d.color ? "on" : ""}" data-color="${c}" style="--c:${c}"></button>`).join("")}</div></label>
-        <div><b>🧰 Ferramentas</b> <small class="muted">(o que este agente pode usar; sem nenhuma, só conversa)</small>
-          <div class="mcp-pick">${AG_TOOLS.map(x => `<label class="check" title="${esc(x.tip)}"><input type="checkbox" data-ag-tool="${x.key}" ${tl.includes(x.key) || (x.key === "mcp" && d.mcp?.length) ? "checked" : ""}> ${x.icon} ${esc(x.label)}</label>`).join("")}</div>
-          ${tl.includes("files") ? `<small class="muted">📁 A pasta de trabalho é a do seletor no modo Agentes (compartilhada pelos subagentes do pipe).</small>` : ""}</div>
+        <div><b>Ferramentas</b> <small class="muted">(o que este agente pode usar; sem nenhuma, só conversa)</small>
+          <div class="mcp-pick">${AG_TOOLS.map(x => `<label class="check" title="${esc(x.tip)}"><input type="checkbox" data-ag-tool="${x.key}" ${tl.includes(x.key) || (x.key === "mcp" && d.mcp?.length) ? "checked" : ""}> ${esc(x.label)}</label>`).join("")}</div>
+          ${tl.includes("files") ? `<small class="muted">A pasta de trabalho é a do seletor no modo Agentes (compartilhada pelos subagentes do pipe).</small>` : ""}</div>
         <div class="grid">
           <label>Modelo
             <select class="input" id="agModel">${modelOptions(d.model)}</select></label>
@@ -115,11 +115,11 @@ function renderAgentEditor() {
           <small class="muted full">Cada subagente pode usar um modelo diferente, carregado junto com o principal. ${d.model ? "" : "Com o modelo principal, ele roda onde o principal estiver."}</small>
         </div>
         <label>Base RAG
-          <select class="input" id="agKb"><option value="">${t("Nenhuma")}</option>${KB.list.map(k => `<option value="${k.id}" ${k.id === d.kb ? "selected" : ""}>📚 ${esc(k.name)}</option>`).join("")}</select>
+          <select class="input" id="agKb"><option value="">${t("Nenhuma")}</option>${KB.list.map(k => `<option value="${k.id}" ${k.id === d.kb ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select>
           <small class="muted">O agente consulta esta base antes de responder (crie bases em RAG).</small></label>
-        <div><b>🔌 ${t("Ferramentas MCP")}</b> <small class="muted">${t("(o agente pode usar estes programas, ex.: Roblox Studio)")}</small>
+        <div><b>${t("Ferramentas MCP")}</b> <small class="muted">${t("(o agente pode usar estes programas, ex.: Roblox Studio)")}</small>
           <div class="mcp-pick">${MCP.list.length ? MCP.list.map(s => `<label class="check"><input type="checkbox" data-ag-mcp="${esc(s.id)}" ${(d.mcp || []).includes(s.id) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")
-            : `<small class="muted">${t("Nenhum servidor: adicione em Configurações → Ferramentas MCP.")}</small>`}</div></div>
+            : `<small class="muted">${t("Nenhum servidor: adicione em Conexões → Programas.")}</small>`}</div></div>
         <label>Função do agente (instruções)
           <textarea class="input" id="agInstr" rows="9" placeholder="Descreva o que este agente faz, como deve responder e o que NÃO deve fazer.&#10;Ex.: Você resolve o problema do agente anterior mostrando o passo a passo e destaca a resposta final.">${esc(d.instructions)}</textarea></label>
         <div class="grid">
@@ -145,8 +145,8 @@ function renderAgentEditor() {
       <div class="steps-edit">${d.steps.map((s, i) => `<div class="step-row" data-i="${i}">
           <span class="step-n">${i + 1}</span>
           <select class="input" data-step-agent>${AG.doc.agents.length ? opts(s.agent) : "<option>Crie agentes primeiro</option>"}</select>
-          <select class="input small-input" data-step-role><option value="agent" ${s.role !== "validator" ? "selected" : ""}>Agente</option><option value="validator" ${s.role === "validator" ? "selected" : ""}>✅ Validador</option></select>
-          <button type="button" class="icon-btn" data-step="up" title="Subir">▲</button><button type="button" class="icon-btn" data-step="down" title="Descer">▼</button><button type="button" class="icon-btn" data-step="del" title="Remover">✕</button>
+          <select class="input small-input" data-step-role><option value="agent" ${s.role !== "validator" ? "selected" : ""}>Agente</option><option value="validator" ${s.role === "validator" ? "selected" : ""}>Validador</option></select>
+          <button type="button" class="icon-btn" data-step="up" title="Subir">▲</button><button type="button" class="icon-btn" data-step="down" title="Descer">▼</button><button type="button" class="icon-btn" data-step="del" title="Remover">${ico("x")}</button>
         </div>`).join("") || '<p class="muted small-note">Nenhuma etapa. Adicione agentes abaixo.</p>'}</div>
       <div class="row"><button type="button" class="btn small" data-ag="add-step" ${AG.doc.agents.length ? "" : "disabled"}>+ Adicionar etapa</button>
         ${AG.doc.agents.length ? "" : '<small class="muted">Crie agentes primeiro.</small>'}</div>
@@ -180,7 +180,7 @@ function editItem(type, id) {
   AG.draft = src ? clone(src) : type === "agent"
     ? { id: uid(), name: "", icon: "🤖", color: AGENT_COLORS[AG.doc.agents.length % AGENT_COLORS.length], instructions: "", temperature: null, web: false, model: "", device: "auto", tools: [] }
     : { id: uid(), name: "", icon: "👥", description: "", steps: [], max_retries: 2 };
-  renderAgentsModal();
+  renderAgentsPage();
   (type === "agent" ? $("#agName") : $("#grName"))?.focus();
 }
 
@@ -226,7 +226,7 @@ $("#agentEditor").addEventListener("click", async e => {
     const i = list.findIndex(x => x.id === d.id); if (i >= 0) list[i] = d; else list.push(d);
     await saveAgentsDoc(AG.edit.type === "agent" ? "Agente salvo" : "Pipe salvo");
     AG.edit.isNew = false; AG.draft = clone((AG.edit.type === "agent" ? agentById : groupById)(d.id) || d);
-    return renderAgentsModal();
+    return renderAgentsPage();
   }
   if (act === "delete") {
     const inGroups = AG.edit.type === "agent" ? AG.doc.groups.filter(g => g.steps.some(s => s.agent === d.id)).map(g => g.name) : [];
@@ -238,7 +238,7 @@ $("#agentEditor").addEventListener("click", async e => {
   if (act === "chat") {
     const v = (AG.edit.type === "agent" ? "a:" : "g:") + d.id;
     lsSet("agentSel", v); renderAgentSelect(); $("#agentSelect").value = v;
-    $("#agentsModal").classList.remove("open"); setMode("agents"); newChat();
+    setMode("agents"); newChat();
   }
 });
 
@@ -286,11 +286,11 @@ async function runGroup(group) {
 }
 
 function groupMsgHTML(msg, idx, isLast, streaming) {
-  const live = streaming ? (msg.loadingModel ? t("⏳ carregando {model}...", { model: esc(msg.loadingModel.model) }) : msg.stats?.tokens ? `⚡ ${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : t("começando...")) : "";
+  const live = streaming ? (msg.loadingModel ? t("carregando {model}...", { model: esc(msg.loadingModel.model) }) : msg.stats?.tokens ? `${msg.stats.tps.toFixed(1)} tok/s · ${fmtNum(msg.stats.tokens)} tokens` : t("começando...")) : "";
   let h = `<div class="msg assistant group-msg ${isLast ? "last" : ""}" data-i="${idx}"><div class="role">${esc(msg.group.icon)} ${esc(msg.group.name)} · ${esc(msg.model || "")}${live ? `<span class="live">${live}</span>` : ""}</div><div class="g-steps">`;
   for (const s of msg.steps) {
-    if (s.type === "retry") { h += `<div class="g-retry">${t("🔁 O validador reprovou: refazendo (tentativa {n})", { n: s.attempt })}</div>`; continue; }
-    const verdict = s.verdict === "APROVADO" ? '<span class="verdict ok">✅ Aprovado</span>' : s.verdict === "REPROVADO" ? '<span class="verdict bad">❌ Reprovado</span>' : "";
+    if (s.type === "retry") { h += `<div class="g-retry">${t("O validador reprovou: refazendo (tentativa {n})", { n: s.attempt })}</div>`; continue; }
+    const verdict = s.verdict === "APROVADO" ? '<span class="verdict ok">Aprovado</span>' : s.verdict === "REPROVADO" ? '<span class="verdict bad">Reprovado</span>' : "";
     const tag = s.role === "validator" ? t("validador") : t("etapa {n}", { n: s.index + 1 });
     h += `<div class="g-step" style="--c:${esc(s.agent.color)}"><div class="g-head"><span class="ag-dot" style="--c:${esc(s.agent.color)}">${esc(s.agent.icon)}</span>
       <b>${esc(s.agent.name)}</b><small class="muted">${tag}${s.attempt > 1 ? " · " + t("tentativa {n}", { n: s.attempt }) : ""}${s.model ? ` · ${esc(s.model)}` : ""}${s.device ? ` <span class="dev-tag dev-${esc(s.device)}">${esc(s.device.toUpperCase())}</span>` : ""}</small><span class="spacer"></span>${s.status === "running" ? '<span class="spin"></span>' : verdict}</div>`;

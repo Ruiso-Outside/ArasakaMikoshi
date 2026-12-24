@@ -73,7 +73,7 @@ def preset(kind):
     if kind == "rea":
         import rea
         if not rea.installed():
-            raise MCPError("Instale o REA primeiro em Modelos → Motor (baixa uma vez e depois funciona sem internet).")
+            raise MCPError("Instale o REA primeiro em Conexões → Programas (baixa uma vez e depois funciona sem internet).")
         cmd, args = rea.mcp_command()
         return {"id": "rea", "name": "REA (engenharia reversa)", "type": "stdio", "command": cmd, "args": args,
                 "env": {}, "url": "", "enabled": True, "auto_approve": False, "tools": list(REA_ESSENTIALS)}
@@ -216,7 +216,7 @@ def _file():
 
 def construct_prefs():
     p = _file().get("construct") or {}
-    # sem escolha guardada: o perfil Essenciais (o usuario liga as outras em Configuracoes > MCP)
+    # sem escolha guardada: o perfil Essenciais (o usuario liga as outras em Conexoes > Programas)
     tools = _allowed(p) if ("tools" in p or "allowed" in p) else list(CONSTRUCT_ESSENTIALS)
     return {"enabled": bool(p.get("enabled", True)), "auto_approve": bool(p.get("auto_approve")),
             "tools": tools, "project": str(p.get("project") or "")}

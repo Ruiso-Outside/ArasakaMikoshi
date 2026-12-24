@@ -842,7 +842,7 @@ class EngineProcess:
             if train and int(s["ctx_size"]) > train:
                 s["ctx_size"] = train
                 self.notice = (f"Contexto reduzido de {self.ctx_requested} para {train} tokens: é o máximo deste modelo. "
-                               "Ajuste em Configurações → Modelo e runtime.")
+                               "Ajuste em Modelos → Desempenho.")
         ngl = "0" if on_cpu else str(int(s["gpu_layers"]))
         if not on_cpu and int(s["gpu_layers"]) >= 999:
             ngl = "auto"  # tudo que couber na VRAM livre de verdade; o resto fica na RAM (um numero fixo desliga esse encaixe)
@@ -994,7 +994,7 @@ class EngineProcess:
             try:
                 self.start(model_rel, s, device, embed, no_mtp=no_mtp, ctx=new, kv=self._kv)
                 self.notice = (f"Contexto reduzido de {asked} para {new} tokens para caber na memória da placa de vídeo. "
-                               "Para não esperar as tentativas, ajuste em Configurações → Modelo e runtime.")
+                               "Para não esperar as tentativas, ajuste em Modelos → Desempenho.")
                 self.log.append(f"[IA local] Faltou memória para {used} tokens de contexto; tentando com {new}.")
                 diag_log(f"contexto reduzido ao carregar {model_rel}: {used} -> {new} (faltou VRAM)")
                 return
@@ -2228,7 +2228,7 @@ import routes  # noqa: E402
 MIME = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
         ".mjs": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".wav": "audio/wav",
+        ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".woff2": "font/woff2", ".wav": "audio/wav",
         ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 
 

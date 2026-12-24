@@ -1,11 +1,9 @@
 "use strict";
-// Área de trabalho: trilho de navegação, painel do sistema, paleta de comandos (Ctrl+K), atalhos de teclado
+// Área de trabalho: barra de estado, painel do sistema, paleta de comandos (Ctrl+K), atalhos de teclado
 // e o registro de travamentos da janela. Carregado depois do app.js.
 
 const MODE_NAMES = { chat: "Chat", codex: "Codex", image: "Imagem", agents: "Agentes" };
 const MODE_ICONS = { chat: "chat", codex: "code", image: "image", agents: "agents" };
-// cada modo tem a sua cor (Chat violeta, Codex verde-água, Imagem rosa, Agentes âmbar): dá para saber de relance onde se está
-function applyModeTheme() { document.body.dataset.mode = S.mode; }
 
 // ------------------------------------------------------------------ painel do sistema (direita)
 const gb = mb => (mb / 1024).toFixed(1);
@@ -31,12 +29,23 @@ function renderGpuChip() {
   const g = liveGpu(st), chip = $("#gpuChip");
   const pct = g.total ? g.used / g.total * 100 : 0;
   chip.hidden = !g.total;
-  chip.className = "gpu-chip" + (pct >= 97 ? " full" : pct >= 88 ? " high" : "");
-  chip.innerHTML = `${ico("chip")}<b>${gb(g.used)}</b>/${gb(g.total)} GB${g.util != null ? ` <span class="muted">· ${g.util}%</span>` : ""}`;
+  chip.className = "sb gpu-chip" + (pct >= 97 ? " full" : pct >= 88 ? " high" : "");
+  chip.innerHTML = `<span class="sb-k">VRAM</span><span><b>${gb(g.used)}</b>/${gb(g.total)} GB</span>${g.util != null ? ` <span class="muted">· ${g.util}%</span>` : ""}`;
   const warn = $("#vramWarn");
   warn.hidden = !g.full;
   if (g.full) warn.innerHTML = `⚠ ${t("A memória da placa de vídeo está cheia. O Windows pode passar a usar a RAM no lugar e o PC pode travar. Reduza o contexto, descarregue os modelos extras ou use um modelo menor.")}
     <button class="btn small" data-unload-extras>${t("Descarregar extras")}</button>`;
+}
+// barra de estado: programas conectados (MCP) e API local
+function renderChips() {
+  const mcp = $("#mcpChip"), list = mcpEnabled(), up = list.filter(s => s.state === "pronto").length, bad = list.filter(s => s.state === "erro");
+  mcp.hidden = !list.length;
+  mcp.className = "sb" + (bad.length ? " bad" : up ? " ok" : "");
+  mcp.innerHTML = `<span class="mcp-dot ${bad.length ? "bad" : up ? "ok" : ""}"></span><span class="sb-k">MCP</span><b>${up}/${list.length}</b>`;
+  mcp.title = list.map(s => `${s.name}: ${s.state === "pronto" ? t("{n} ferramentas", { n: s.tools.length }) : s.state === "erro" ? trText(s.error || t("erro")) : t("conecta quando for usado")}`).join("\n");
+  const st = S.status.settings, chip = $("#apiChip");
+  chip.hidden = !st.api_enabled;
+  chip.innerHTML = `<span class="sb-k">API</span><b>:${esc(st.api_port)}</b>`; chip.title = t("API local");
 }
 function renderInspector() {
   renderGpuChip();
@@ -50,22 +59,22 @@ function renderInspector() {
   const last = [...(S.chat?.messages || [])].reverse().find(x => x.stats?.tps);
   const html = `
     <section class="insp-sec"><h5>${t("Memória")}</h5>
-      ${g.total ? gauge("🎮 GPU", g.used, g.total, g.real ? (g.util != null ? t("uso da GPU: {n}%", { n: g.util }) : "") : t("estimativa (sem leitura da placa)")) : ""}
-      ${m.ram_total ? gauge("🧠 RAM", m.ram_total - (m.ram_avail || 0), m.ram_total) : ""}
+      ${g.total ? gauge("GPU", g.used, g.total, g.real ? (g.util != null ? t("uso da GPU: {n}%", { n: g.util }) : "") : t("estimativa (sem leitura da placa)")) : ""}
+      ${m.ram_total ? gauge("RAM", m.ram_total - (m.ram_avail || 0), m.ram_total) : ""}
     </section>
     <section class="insp-sec"><h5>${t("Modelos carregados")}</h5>
       ${engines.length ? engines.map(x => `<div class="eng ${x.state}"><span class="eng-dot"></span><div class="eng-name"><b title="${esc(x.name)}">${esc(x.name)}</b>
-        <small class="muted">${x.main ? t("principal") : x.quick ? t("pergunta rápida") : t("extra")} · ${esc((x.device || "gpu").toUpperCase())}${x.mtp ? " · ⚡ " + accelLabel(x.accel) : ""}${x.state === "loading" ? " · " + t("carregando...") : ""}</small></div>
-        <button class="icon-btn" title="${esc(t("Descarregar"))}" ${x.main ? "data-unload-main" : `data-unload-extra="${esc(x.model)}"`}>⏏</button></div>`).join("")
+        <small class="muted">${x.main ? t("principal") : x.quick ? t("pergunta rápida") : t("extra")} · ${esc((x.device || "gpu").toUpperCase())}${x.mtp ? " · " + accelLabel(x.accel) : ""}${x.state === "loading" ? " · " + t("carregando...") : ""}</small></div>
+        <button class="icon-btn" title="${esc(t("Descarregar"))}" ${x.main ? "data-unload-main" : `data-unload-extra="${esc(x.model)}"`}>${ico("eject")}</button></div>`).join("")
         : `<p class="muted small-note">${t("Nenhum modelo carregado.")}</p>`}
     </section>
     ${tot ? `<section class="insp-sec"><h5>${t("Esta conversa")}</h5>
-      ${gauge("📏 " + t("Contexto"), tot.ctxUsed, nctx, "", fmtNum)}
+      ${gauge("" + t("Contexto"), tot.ctxUsed, nctx, "", fmtNum)}
       <div class="kv"><span>${t("Tokens")}</span><b>${fmtNum(tot.input + tot.output)}</b></div>
       ${last ? `<div class="kv"><span>${t("Última velocidade")}</span><b>${last.stats.tps.toFixed(1)} tok/s</b></div>` : ""}
     </section>` : ""}
     ${typeof MCP !== "undefined" && MCP.list.length ? `<section class="insp-sec"><h5>${t("Ferramentas MCP")}</h5>
-      ${MCP.list.map(s => `<div class="kv"><span>${s.state === "pronto" ? "🟢" : s.state === "erro" ? "🔴" : "⚪"} ${esc(s.name)}</span><b>${s.tools.length ? mcpOn(s).length + "/" + s.tools.length : "—"}</b></div>`).join("")}
+      ${MCP.list.map(s => `<div class="kv"><span><i class="mcp-dot ${s.state === "pronto" ? "ok" : s.state === "erro" ? "bad" : ""}"></i>${esc(s.name)}</span><b>${s.tools.length ? mcpOn(s).length + "/" + s.tools.length : "—"}</b></div>`).join("")}
     </section>` : ""}
     <section class="insp-sec"><h5>${t("Diagnóstico")}</h5>
       <p class="muted small-note">${t("Se o app travar, o ocorrido fica registrado no relatório (VRAM, RAM e o que estava rodando).")}</p>
@@ -80,7 +89,7 @@ function setInspector(open) {
 }
 $("#toggleInspector").onclick = () => setInspector(!$("#app").classList.contains("insp-open"));
 $("#closeInspector").onclick = () => setInspector(false);
-$("#gpuChip").onclick = () => setInspector(true);
+$("#gpuChip").onclick = () => setInspector(!$("#app").classList.contains("insp-open"));
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-unload-main],[data-unload-extra],[data-unload-all],[data-unload-extras],[data-open-diag]");
   if (!b || b.closest(".model-card")) return; // os cartões de Meus modelos têm o próprio tratamento
@@ -98,38 +107,45 @@ document.addEventListener("click", async e => {
 // ------------------------------------------------------------------ paleta de comandos (Ctrl+K)
 const PAL = { items: [], sel: 0 };
 const norm = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// outras palavras que levam à mesma aba
+const TAB_WORDS = {
+  "models/get": "hugging face hf token", "models/use": "pergunta rápida jarvis modo", "models/speed": "contexto gpu cpu backend moe kv camadas carregamento",
+  "models/voice": "whisper tts transcrição", "models/runtime": "llama.cpp strata cuda vulkan motor log", "connect/programs": "roblox construct rea servidor ferramentas",
+  "connect/web": "google duckduckgo searxng", "connect/api": "ollama openai ide integrações porta", "settings/general": "idioma cor aparência atualização",
+  "settings/chat": "temperatura prompt de sistema", "settings/codex": "pastas passos", "settings/jarvis": "jarvis", "settings/data": "exportar restaurar contador de tokens",
+};
 function paletteItems() {
   const st = S.status || { models: [], chats: [] };
   const act = (icon, label, run, hint = "") => ({ icon, label: t(label), hint, run });
   const items = [
     act(ico("compose"), "Nova conversa", () => newChat(), "Ctrl+N"),
-    ...Object.entries(MODE_NAMES).map(([k, v], i) => partOn(k) && act(ico(MODE_ICONS[k]), t("Modo") + " " + t(v), () => !S.generating && setMode(k), "Ctrl+" + (i + 1))),
+    ...Object.entries(MODE_NAMES).map(([k, v], i) => partOn(k) && act(ico(MODE_ICONS[k]), t("Modo") + " " + t(v), () => openMode(k), "Ctrl+" + (i + 1))),
     act(ico("globe"), S.web ? "Desligar a pesquisa na web" : "Ligar a pesquisa na web", () => setWeb(!S.web)),
-    act(ico("chip"), "Abrir Modelos", () => openModal("modelsModal")),
-    act(ico("download"), "Baixar modelos", () => { openModal("modelsModal"); switchTab("tabHF"); }),
-    partOn("rag") && act(ico("book"), "Abrir RAG", () => openModal("kbModal")),
-    partOn("agents") && act(ico("agents"), "Criar e editar agentes", () => openModal("agentsModal")),
-    act(ico("settings"), "Abrir Configurações", () => openModal("settingsModal"), "Ctrl+,"),
-    act(ico("toggles"), "Escolher o que carregar", () => { openModal("settingsModal"); showSettingsTab("parts"); }),
-    act(ico("save"), "Backup das conversas", () => openModal("backupModal")),
+    partOn("sprites") && act(ico("sprite"), "Sprites", () => go("sprites"), "Ctrl+5"),
+    partOn("agents") && act(ico("agents"), "Criar e editar agentes", () => go("agents")),
+    // todas as abas de todas as páginas
+    ...$$(".tabs [data-tab]").filter(b => partOn(PAGES[b.dataset.tab.split("/")[0]].part) && (!b.dataset.part || partOn(b.dataset.part))).map(b => {
+      const page = b.dataset.tab.split("/")[0];
+      return { icon: ico({ models: "chip", connect: "plug", train: "flask", settings: "settings" }[page]), label: `${t(PAGES[page].title)} → ${t(b.textContent)}`, hint: "", words: TAB_WORDS[b.dataset.tab] || "", run: () => go(b.dataset.tab) };
+    }),
+    partOn("rag") && act(ico("book"), "Documentos", () => go("docs")),
     act(ico("panel"), "Painel do sistema", () => setInspector(!$("#app").classList.contains("insp-open")), "Ctrl+I"),
     act(ico("sidebar"), "Mostrar/ocultar conversas", () => $("#app").classList.toggle("side-hidden"), "Ctrl+B"),
     act(ico("stop"), "Descarregar todos os modelos", () => post("/api/unload", { all: true }).then(refreshStatus)),
     act(ico("file"), "Abrir relatório de diagnóstico", () => desktop?.openDiag?.()),
     act(ico("download"), "Exportar conversa (.md)", () => $("#exportBtn").click()),
     act(ico("steps"), ls("steps", "fold") === "all" ? "Agrupar as etapas do Codex" : "Mostrar todas as etapas do Codex", () => { lsSet("steps", ls("steps", "fold") === "all" ? "fold" : "all"); if (!S.generating) renderMessages(); }),
-    act(ico("keyboard"), "Atalhos de teclado", () => openModal("keysModal"), "Ctrl+/"),
   ].filter(Boolean);
   for (const m of st.models) items.push({ icon: ico("chip"), label: t("Carregar {name}", { name: m.name }), hint: fmtSize(m.size), group: t("Modelos"),
     run: () => post("/api/load", { model: m.path }).then(() => { $("#modelSelect").value = m.path; toast(t("Carregando modelo...")); refreshStatus(); }) });
-  for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: ico("chat"), label: c.title || t("Sem título"), group: t("Conversas"),
-    run: async () => { if (S.generating) return toast(t("Aguarde terminar ou clique em Parar.")); S.chat = await api("/api/chats/" + c.id); renderMessages(); renderChatList(); } });
+  for (const c of (st.chats || []).slice(0, 200)) items.push({ icon: ico("chat"), label: chatName(c) || t("Sem título"), group: t("Conversas"),
+    run: () => openChat(c.id) });
   return items;
 }
 function renderPalette() {
   const words = norm($("#paletteInput").value).split(/\s+/).filter(Boolean);
   const all = paletteItems();
-  PAL.items = (words.length ? all.filter(x => words.every(w => norm(x.label + " " + (x.group || "")).includes(w))) : all.filter(x => !x.group || x.group === t("Modelos"))).slice(0, 60);
+  PAL.items = (words.length ? all.filter(x => words.every(w => norm(x.label + " " + (x.group || "") + " " + (x.words || "")).includes(w))) : all.filter(x => !x.group || x.group === t("Modelos"))).slice(0, 60);
   PAL.sel = Math.min(PAL.sel, Math.max(0, PAL.items.length - 1));
   $("#paletteList").innerHTML = PAL.items.length ? PAL.items.map((x, i) => `<div class="pal-item ${i === PAL.sel ? "sel" : ""}" data-i="${i}">
       <span class="pal-ic">${x.icon}</span><span class="pal-label">${esc(x.label)}</span>${x.group ? `<small class="muted">${esc(x.group)}</small>` : ""}${x.hint ? `<kbd>${esc(x.hint)}</kbd>` : ""}</div>`).join("")
@@ -155,7 +171,8 @@ document.addEventListener("keydown", e => {
   if (!e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "k") { e.preventDefault(); $("#palette").hidden ? openPalette() : closePalette(); }
-  else if (["1", "2", "3", "4"].includes(k) && !S.generating) { e.preventDefault(); setMode(Object.keys(MODE_NAMES)[+k - 1]); }
+  else if (["1", "2", "3", "4"].includes(k)) { e.preventDefault(); openMode(Object.keys(MODE_NAMES)[+k - 1]); }
+  else if (k === "5") { e.preventDefault(); go("sprites"); }
   else if (k === "b") { e.preventDefault(); $("#app").classList.toggle("side-hidden"); }
   else if (k === "i") { e.preventDefault(); setInspector(!$("#app").classList.contains("insp-open")); }
   else if (k === "n" && !e.shiftKey) { e.preventDefault(); if (!S.generating) newChat(); }
@@ -171,4 +188,3 @@ try {
 } catch {}
 
 setInspector(ls("insp", "0") === "1");
-applyModeTheme();

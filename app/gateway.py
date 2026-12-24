@@ -296,7 +296,7 @@ def make_handler(S):
                         return self.send_json({"embedding": vecs[0] if vecs else []})
                     return self.send_json({"model": b.get("model", ""), "embeddings": vecs})
                 if p in ("/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete"):
-                    return self.send_json({"error": "Gerencie os modelos pela IA local (Modelos → Baixar modelos)."}, 501)
+                    return self.send_json({"error": "Gerencie os modelos pela IA local (Modelos → Baixar)."}, 501)
                 if p == "/v1/chat/completions":
                     return self.openai_proxy(b, "/v1/chat/completions")
                 if p == "/v1/completions":
