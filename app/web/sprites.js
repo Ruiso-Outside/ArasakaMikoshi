@@ -21,7 +21,7 @@ function constructTitle(c) {
 async function refreshConstructChip() {
   clearTimeout(SP.chipTimer);
   let c; try { c = await api("/api/construct"); } catch { SP.chipTimer = setTimeout(refreshConstructChip, 15000); return; }
-  // enquanto conecta (o Oráculo conecta sozinho logo depois de abrir), olha de novo logo
+  // enquanto conecta (a IA local conecta sozinha logo depois de abrir), olha de novo logo
   SP.chipTimer = setTimeout(refreshConstructChip, c.installed && c.state !== "pronto" && c.state !== "erro" && (SP.chipTries = (SP.chipTries || 0) + 1) < 20 ? 1500 : 15000);
   for (const el of [$("#constructChip"), $("#spConstructPill")]) {
     if (!el) continue;
@@ -225,15 +225,15 @@ function renderConstruct() {
     <div class="row">${constructChipHTML(c)}<span class="spacer"></span>
       ${c.installed ? `<button class="btn small" data-c="connect">${c.state === "pronto" ? t("Reconectar") : t("Conectar")}</button>` : ""}</div>
     ${c.error ? `<div class="err-text small-note">${esc(trText(c.error))}</div>` : ""}
-    ${c.installed ? `<small class="muted">${t("Conecta sozinha ao abrir: o Oráculo acha o editor ({cmd}) e conversa com ele por MCP. As ferramentas dele ficam no Codex (Configurações → MCP).", { cmd: c.command })}</small>
+    ${c.installed ? `<small class="muted">${t("Conecta sozinha ao abrir: a IA local acha o editor ({cmd}) e conversa com ele por MCP. As ferramentas dele ficam no Codex (Configurações → MCP).", { cmd: c.command })}</small>
       ${c.state === "pronto" && !c.can_sprites ? `<div class="warn-box">${t("Este Construct é antigo e não recebe imagens. Atualize-o pela Central para enviar sprites.")}</div>` : ""}
       <div class="sp-label">${t("Projeto")}</div>
       <div class="sp-row"><select id="spProject" class="input">${opts || `<option value="">${t("(nenhum projeto recente)")}</option>`}${c.project && !(c.recent || []).includes(c.project) ? `<option selected value="${esc(c.project)}">${esc(c.project)}</option>` : ""}</select>
         <button class="btn small" data-c="pick">${t("Outra pasta…")}</button></div>
       <small class="muted">${c.project_choice ? t("Escolhido por você.") : t("Sem escolha: usa o projeto aberto por último no editor.")}</small>`
-    : `<small class="muted">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Central (aba Apps); o Oráculo conecta sozinho depois.")}</small>`}
-    <details class="sp-mcp"><summary>${t("Usar os sprites do Oráculo em outros assistentes")}</summary>
-      <small class="muted">${t("O Oráculo também é um servidor MCP (generate_sprite, pixelate_image, sprite_status). No Claude Code, junto com o Construct:")}</small>
+    : `<small class="muted">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Central (aba Apps); a IA local conecta sozinha depois.")}</small>`}
+    <details class="sp-mcp"><summary>${t("Usar os sprites da IA local em outros assistentes")}</summary>
+      <small class="muted">${t("A IA local também é um servidor MCP (generate_sprite, pixelate_image, sprite_status). No Claude Code, junto com o Construct:")}</small>
       <div class="code"><pre><code>${esc(mcpCmd)}</code></pre></div></details>`;
 }
 $("#spConstruct").addEventListener("click", async e => {

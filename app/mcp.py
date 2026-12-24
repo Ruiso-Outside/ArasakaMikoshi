@@ -24,7 +24,7 @@ import nettls
 import safeio
 
 PROTOCOL = "2025-06-18"
-CLIENT_INFO = {"name": "Oráculo", "version": "1"}
+CLIENT_INFO = {"name": "IA local", "version": "1"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ID_RE = re.compile(r"^[a-z0-9_]{1,20}$")
 PREFIX = "mcp__"
@@ -151,7 +151,7 @@ def hub_server():
             "auto_approve": False, "command": "", "args": [], "env": {}, "tools": None, "builtin": True}
 
 
-# Arasaka Construct (antiga Demonic Engine): o editor e um servidor MCP (`demonic-editor [projeto] --mcp`). O Oráculo
+# Arasaka Construct (antiga Demonic Engine): o editor e um servidor MCP (`demonic-editor [projeto] --mcp`). A IA local
 # acha o editor instalado sozinha e conecta sem configuracao. As preferencias (usar no Codex, confirmacao, ferramentas
 # ligadas, projeto) ficam em mcp.json -> "construct".
 CONSTRUCT_ID = "construct"
@@ -161,7 +161,7 @@ CONSTRUCT_EXE = "demonic-editor.exe" if os.name == "nt" else "demonic-editor"
 
 def _central_state():
     base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    for name in ("Central", "Piphin Hub"):
+    for name in ("Arasaka Central", "Piphin Hub"):
         try:
             return json.loads((Path(base) / name / "state.json").read_text("utf-8"))
         except (OSError, ValueError):

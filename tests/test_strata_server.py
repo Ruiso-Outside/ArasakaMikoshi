@@ -20,7 +20,7 @@ class StrataServerTest(unittest.TestCase):
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.home = Path(cls._tmp.name)
-        # o comando `strata` instalado: aponta para o falso (o Oráculo procura em STRATA_DATA_DIR/terminal/current/bin)
+        # o comando `strata` instalado: aponta para o falso (a IA local procura em STRATA_DATA_DIR/terminal/current/bin)
         bindir = cls.home / "strata" / "terminal" / "current" / "bin"
         bindir.mkdir(parents=True)
         if os.name == "nt":

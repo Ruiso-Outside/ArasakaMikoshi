@@ -1,14 +1,14 @@
 /* Piphin LLM dentro do Piphin Hub: acabamento no padrão do Piphin UI.
    Carregado pelo piphin-bridge.js só quando a página roda no Hub (junto com piphin://ui/tokens.css,
    que já troca a paleta). Fora do Hub, nada aqui é usado. */
-:root.in-piphin { --p-module: #7fd3c0; }
-/* cores da lanterna: início (gerado a partir do style.css; as regras abaixo têm prioridade) */
+:root.in-piphin { --p-module: #2a2fff; }
+/* cores da Central: início (gerado a partir do style.css; as regras abaixo têm prioridade) */
 .in-piphin code { border-radius: var(--p-r-s); }
-.in-piphin .logo { border-radius: var(--p-r-s); background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2)); }
+.in-piphin .logo { border-radius: var(--p-r-s); background: var(--p-accent); }
 .in-piphin .chat-item { border-radius: var(--p-r-s); color: var(--p-text-2); }
 .in-piphin .chat-item.active { background: color-mix(in srgb, var(--p-accent) 15%, transparent); }
-.in-piphin .btn:hover { border-color: color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); background: #1b4450; }
-.in-piphin .btn.primary:hover { background: var(--p-accent-2); }
+.in-piphin .btn:hover { border-color: color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); background: #19192d; }
+.in-piphin .btn.primary:hover { background: var(--p-accent); }
 .in-piphin .input:focus { border-color: var(--p-accent); }
 .in-piphin .pill { border-radius: var(--p-r-s); }
 .in-piphin .msg .actions button { border-radius: var(--p-r-s); }
@@ -25,7 +25,7 @@
 .in-piphin .tag.on { background: color-mix(in srgb, var(--p-accent) 20%, transparent); color: var(--p-accent-2); }
 .in-piphin .chip:hover { border-color: var(--p-accent); }
 .in-piphin .task .bar { border-radius: var(--p-r-s); }
-.in-piphin .log { background: #0b242d; border-radius: var(--p-r-s); color: var(--p-text-2); }
+.in-piphin .log { background: #0a0a15; border-radius: var(--p-r-s); color: var(--p-text-2); }
 .in-piphin .engine-card .box { border-radius: var(--p-r-s); }
 .in-piphin .modes button { border-radius: var(--p-r-s); }
 .in-piphin .modes button.on { background: var(--p-accent); }
@@ -34,7 +34,7 @@
 .in-piphin .spin { border-top-color: var(--p-accent-2); }
 .in-piphin .att-thumb { border-radius: var(--p-r-s); }
 .in-piphin .ws-tag { border-radius: var(--p-r-s); }
-.in-piphin .tool-out { background: #0b242d; border-radius: var(--p-r-s); color: var(--p-text-2); }
+.in-piphin .tool-out { background: #0a0a15; border-radius: var(--p-r-s); color: var(--p-text-2); }
 .in-piphin .tool-prompt { color: var(--p-accent-2); }
 .in-piphin .diff pre { border-radius: var(--p-r-s); }
 .in-piphin .gen-meta div { color: var(--p-text-2); }
@@ -58,63 +58,63 @@
 .in-piphin .kb-folder { border-radius: var(--p-r-s); }
 .in-piphin .ck-st { border-radius: var(--p-r-s); }
 .in-piphin .ck-modified { background: color-mix(in srgb, var(--p-accent) 12%, transparent); color: var(--p-accent-2); }
-.in-piphin .udiff { background: #0b242d; color: var(--p-text-2); }
+.in-piphin .udiff { background: #0a0a15; color: var(--p-text-2); }
 .in-piphin .summary-divider details { border-radius: var(--p-r-s); }
 .in-piphin .summary-text { color: var(--p-accent-2); }
 .in-piphin .mcp-form { border-radius: var(--p-r-s); }
 .in-piphin ::selection { background: color-mix(in srgb, var(--p-accent) 40%, transparent); }
 .in-piphin ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--p-accent) 40%, transparent); }
-.in-piphin .logo { background: linear-gradient(135deg, var(--p-accent), var(--p-accent-2)); box-shadow: 0 0 16px color-mix(in srgb, var(--p-accent) 53%, transparent); }
-.in-piphin #topbar { background: #110f0fb3; }
-.in-piphin .btn:hover { background: #1a424e; border-color: color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); }
-.in-piphin .btn.primary { background: linear-gradient(135deg, #ff5c5c, var(--p-accent-2)); box-shadow: 0 0 14px color-mix(in srgb, var(--p-accent) 33%, transparent); }
-.in-piphin .input { background: #0c2731; border-radius: var(--p-r-s); }
+.in-piphin .logo { background: var(--p-accent); box-shadow: none; }
+.in-piphin #topbar { background: #07070fb3; }
+.in-piphin .btn:hover { background: #19192d; border-color: color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); }
+.in-piphin .btn.primary { background: var(--p-accent); box-shadow: none; }
+.in-piphin .input { background: #0c0c1a; border-radius: var(--p-r-s); }
 .in-piphin .input:focus { border-color: var(--p-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-accent) 18%, transparent); }
 .in-piphin .composer-box:focus-within { border-color: color-mix(in srgb, var(--p-accent) 60%, transparent); }
-.in-piphin .modes button.on { background: linear-gradient(135deg, #ff5c5c, var(--p-accent-2)); box-shadow: 0 0 12px color-mix(in srgb, var(--p-accent) 40%, transparent); }
+.in-piphin .modes button.on { background: var(--p-accent); box-shadow: none; }
 .in-piphin .ctx-meter .track div { background: linear-gradient(90deg, var(--ok), var(--p-accent-2)); }
-.in-piphin .msg.user .bubble { background: linear-gradient(135deg, #1c4450, #183d49); border: 1px solid color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); }
-.in-piphin .code-h { background: #11313c; }
+.in-piphin .msg.user .bubble { background: #19192d; border: 1px solid color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); }
+.in-piphin .code-h { background: #121223; }
 .in-piphin .empty h2 { background: linear-gradient(90deg, #fff, var(--p-accent-2) 55%, var(--p-accent-2)); }
 .in-piphin .mode-cards div:hover { border-color: color-mix(in srgb, var(--p-accent) 53%, transparent); }
-.in-piphin .modal { background: #050404c7; }
-.in-piphin .tab.active { background: color-mix(in srgb, var(--p-accent) 13%, transparent); box-shadow: inset 0 -2px 0 var(--p-accent), 0 0 14px color-mix(in srgb, var(--p-accent) 13%, transparent); }
+.in-piphin .modal { background: #07070fc7; }
+.in-piphin .tab.active { background: color-mix(in srgb, var(--p-accent) 13%, transparent); box-shadow: inset 0 -2px 0 var(--p-accent); }
 .in-piphin .item.clickable:hover, .in-piphin .item.sel { border-color: color-mix(in srgb, var(--p-accent) 60%, transparent); }
 .in-piphin .tag.on { background: color-mix(in srgb, var(--p-accent) 15%, transparent); color: var(--p-accent-2); }
-.in-piphin #toast { background: #1b1919e6; border-color: color-mix(in srgb, var(--p-accent) 33%, transparent); }
-.in-piphin .model-card { border-radius: var(--p-r-s); background: linear-gradient(180deg, #0f2c37, #0c2731); }
+.in-piphin #toast { background: #07070fe6; border-color: color-mix(in srgb, var(--p-accent) 33%, transparent); }
+.in-piphin .model-card { border-radius: var(--p-r-s); background: #0c0c1a; }
 .in-piphin .cap:hover, .in-piphin .meta-pill:hover { border-color: color-mix(in srgb, var(--p-accent) 53%, transparent); }
-.in-piphin details.tool { background: #0c2731; }
-.in-piphin .set-nav { background: #0c2731; border-bottom-left-radius: 2px; }
-.in-piphin .set-tab.active { background: linear-gradient(90deg, color-mix(in srgb, var(--p-accent) 18%, transparent), color-mix(in srgb, var(--p-accent) 3%, transparent)); border-color: color-mix(in srgb, var(--p-accent) 33%, transparent); box-shadow: inset 2px 0 0 var(--p-accent), 0 0 16px color-mix(in srgb, var(--p-accent) 12%, transparent); }
-.in-piphin .set-group { border-radius: var(--p-r-s); background: #0c2731; }
-.in-piphin .set-group .update-box { background: #0e2a35; }
-.in-piphin #rail { background: #091d25; }
+.in-piphin details.tool { background: #0c0c1a; }
+.in-piphin .set-nav { background: #0c0c1a; border-bottom-left-radius: 2px; }
+.in-piphin .set-tab.active { background: var(--p-active); border-color: color-mix(in srgb, var(--p-accent) 33%, transparent); box-shadow: inset 2px 0 0 var(--p-accent); }
+.in-piphin .set-group { border-radius: var(--p-r-s); background: #0c0c1a; }
+.in-piphin .set-group .update-box { background: #0c0c1a; }
+.in-piphin #rail { background: #0a0a15; }
 .in-piphin .rail-logo .logo { border-radius: var(--p-r-s); }
 .in-piphin .rail-group button { border-radius: var(--p-r-s); }
-.in-piphin #modes button.on { background: linear-gradient(180deg, color-mix(in srgb, var(--p-accent) 20%, transparent), color-mix(in srgb, var(--p-accent) 8%, transparent)); border-color: color-mix(in srgb, var(--p-accent) 47%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--p-accent) 20%, transparent); }
+.in-piphin #modes button.on { background: var(--p-active); border-color: color-mix(in srgb, var(--p-accent) 47%, transparent); box-shadow: none; }
 .in-piphin .gpu-chip:hover { border-color: color-mix(in srgb, var(--p-accent) 42%, var(--p-bg)); }
 .in-piphin .kbd-btn:hover { border-color: color-mix(in srgb, var(--p-accent) 53%, transparent); }
-.in-piphin #inspector { background: #110f0fcc; }
+.in-piphin #inspector { background: #07070fcc; }
 .in-piphin .insp-sec h5 { color: var(--p-accent-2); }
-.in-piphin .g-track div { border-radius: var(--p-r-s); background: linear-gradient(90deg, var(--p-accent), var(--p-accent-2)); box-shadow: 0 0 10px color-mix(in srgb, var(--p-accent) 33%, transparent); }
-.in-piphin .palette { background: #05040499; }
-.in-piphin .palette-card { background: linear-gradient(180deg, #11313c, #0d2933); border: 1px solid color-mix(in srgb, var(--p-accent) 40%, transparent); border-radius: var(--p-r-s); box-shadow: 0 30px 80px #000c, 0 0 40px color-mix(in srgb, var(--p-accent) 18%, transparent); }
+.in-piphin .g-track div { border-radius: var(--p-r-s); background: var(--p-accent); box-shadow: none; }
+.in-piphin .palette { background: #07070f99; }
+.in-piphin .palette-card { background: #121223; border: 1px solid color-mix(in srgb, var(--p-accent) 40%, transparent); border-radius: var(--p-r-s); box-shadow: 0 30px 80px #000c; }
 .in-piphin .rea-box { border: 1px solid color-mix(in srgb, var(--p-accent) 27%, transparent); border-radius: var(--p-r-s); background: linear-gradient(135deg, color-mix(in srgb, var(--p-accent) 4%, transparent), color-mix(in srgb, var(--p-accent) 4%, transparent)); }
-.in-piphin .rea-chip { background: #0c2731; border-radius: var(--p-r-s); }
+.in-piphin .rea-chip { background: #0c0c1a; border-radius: var(--p-r-s); }
 .in-piphin .rea-chip.on { color: var(--p-accent-2); border-color: color-mix(in srgb, var(--p-accent) 40%, transparent); background: color-mix(in srgb, var(--p-accent) 6%, transparent); }
 .in-piphin #modes button[data-mode="codex"].on .rl { color: var(--p-accent-2); }
 .in-piphin .st-task { border-radius: var(--p-r-s); }
-.in-piphin .chart { border-radius: var(--p-r-s); background: #0a1f28; }
-.in-piphin .st-btn { border-radius: var(--p-r-s); color: #091d26; }
-.in-piphin .st-log { background: #081a22; border-radius: var(--p-r-s); }
-.in-piphin .ds-item { border-radius: var(--p-r-s); background: #0a1f28; }
-.in-piphin .base-card { border-radius: var(--p-r-s); background: #0a1f28; }
-.in-piphin .preset { border-radius: var(--p-r-s); background: #0a1f28; }
-.in-piphin .run-row { border-radius: var(--p-r-s); background: #0a1f28; }
+.in-piphin .chart { border-radius: var(--p-r-s); background: #0a0a15; }
+.in-piphin .st-btn { border-radius: var(--p-r-s); color: #0a0a15; }
+.in-piphin .st-log { background: #07070f; border-radius: var(--p-r-s); }
+.in-piphin .ds-item { border-radius: var(--p-r-s); background: #0a0a15; }
+.in-piphin .base-card { border-radius: var(--p-r-s); background: #0a0a15; }
+.in-piphin .preset { border-radius: var(--p-r-s); background: #0a0a15; }
+.in-piphin .run-row { border-radius: var(--p-r-s); background: #0a0a15; }
 .in-piphin .hub-tool.running { border-color: color-mix(in srgb, var(--p-accent) 40%, transparent); color: var(--p-accent-2); }
 .in-piphin .foot button.on { color: var(--p-accent-2); }
-/* cores da lanterna: fim */
+/* cores da Central: fim */
 .in-piphin body { font-family: var(--p-font); }
 .in-piphin #app { overflow: hidden; }
 
@@ -126,7 +126,7 @@
 .in-piphin .rail-group .ri.i { width: 20px; height: 20px; font-size: 20px; }
 .in-piphin .rail-group .rl { font-size: 10.5px; font-weight: 500; }
 .in-piphin #modes button.on { color: #ffffff; background: var(--p-active); border-color: transparent; box-shadow: none; }
-.in-piphin #modes button.on::before { left: -8px; background: var(--p-accent); box-shadow: 0 0 10px var(--p-accent); }
+.in-piphin #modes button.on::before { left: -8px; background: var(--p-accent); box-shadow: none; }
 .in-piphin .rail-sep { background: var(--p-line-2); }
 
 /* conversas */
@@ -147,9 +147,9 @@
 .in-piphin #main { background: var(--p-bg); }
 
 /* controles no padrão do kit */
-.in-piphin .btn { border-radius: 999px; border-color: var(--p-line-2); background: var(--p-surface-2); font-weight: 500; }
+.in-piphin .btn { border-radius: var(--p-r-s); border-color: var(--p-line-2); background: var(--p-surface-2); font-weight: 500; }
 .in-piphin .btn:hover { background: var(--p-surface-3); border-color: rgba(255, 255, 255, .18); }
-.in-piphin .btn.primary { background: var(--p-grad); border-color: transparent; color: var(--p-ink); box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--p-accent) 60%, transparent); }
+.in-piphin .btn.primary { background: var(--p-grad); border-color: transparent; color: var(--p-ink); box-shadow: none; }
 .in-piphin .btn.primary:hover { filter: brightness(1.08); }
 .in-piphin .btn.primary:disabled { filter: saturate(.4); box-shadow: none; }
 .in-piphin .input { background: var(--p-bg-2); border-color: var(--p-line-2); border-radius: var(--p-r-s); }

@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
-  <title>Oráculo</title>
+  <title>IA local</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #0c2630; color: #fbf1df; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+    html, body { margin: 0; height: 100%; background: #07070f; color: #f1f1f6; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
     body { display: grid; place-items: center; }
     .box { text-align: center; max-width: 440px; padding: 24px; }
     img { width: 76px; height: 76px; border-radius: 12px; filter: drop-shadow(0 10px 24px rgba(127, 211, 192, .35)); }
     h2 { margin: 14px 0 6px; font-size: 18px; font-weight: 600; }
-    p { margin: 0; color: #c0d3ce; }
-    .spin { width: 22px; height: 22px; margin: 18px auto 0; border: 3px solid #295864; border-top-color: #7fd3c0; border-radius: 50%; animation: s 0.9s linear infinite; }
+    p { margin: 0; color: #a9aabd; }
+    .spin { width: 22px; height: 22px; margin: 18px auto 0; border: 3px solid #24243b; border-top-color: #2a2fff; border-radius: 50%; animation: s 0.9s linear infinite; }
     @keyframes s { to { transform: rotate(360deg); } }
-    button { margin-top: 18px; padding: 8px 16px; border-radius: 12px; border: 1px solid #295864; background: #1d4753; color: #fbf1df; cursor: pointer; font: inherit; }
-    button:hover { border-color: #7fd3c0; }
+    button { margin-top: 18px; padding: 8px 16px; border-radius: 12px; border: 1px solid #24243b; background: #19192d; color: #f1f1f6; cursor: pointer; font: inherit; }
+    button:hover { border-color: #2a2fff; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <div class="box">
     <img src="../icons/llm.png" alt="">
-    <h2 id="title">Iniciando o Oráculo...</h2>
+    <h2 id="title">Iniciando a IA local...</h2>
     <p id="text">Ligando o servidor local. Na primeira vez pode levar alguns segundos.</p>
     <div class="spin" id="spin"></div>
     <button id="retry" hidden>Tentar de novo</button>
