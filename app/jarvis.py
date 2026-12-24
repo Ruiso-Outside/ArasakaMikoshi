@@ -137,4 +137,4 @@ def ensure_model(s, models):
         S.run_task(t, lambda task: S.download_model(task, JARVIS_AUTO_REPO, JARVIS_AUTO_PATH))
         return "", ""
     except Exception as e:  # noqa: BLE001  (rede fora, disco cheio...: o usuario ve a mensagem)
-        return "", f"Não consegui baixar o modelo leve automaticamente ({e}). Baixe um modelo de 4B a 9B em Modelos → Hugging Face."
+        return "", f"Não consegui baixar o modelo leve automaticamente ({e}). Baixe um modelo de 4B a 9B em Modelos → Baixar."

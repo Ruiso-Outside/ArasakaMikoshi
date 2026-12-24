@@ -288,7 +288,7 @@ exports.activate = (ctx) => {
   async function afterServer() {
     parts.quick = parts.jarvis = false; // servidor novo: registra de novo o que estiver ligado
     const busy = await applyParts();
-    if (busy.length) ctx.host.notify("IA local", `Atalho já em uso por outro programa: ${busy.join(", ")}. Troque em Configurações → App desktop.`).catch(() => {});
+    if (busy.length) ctx.host.notify("IA local", `Atalho já em uso por outro programa: ${busy.join(", ")}. Troque em Configurações → Pergunta rápida.`).catch(() => {});
   }
 
   (async () => {

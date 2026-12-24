@@ -46,7 +46,7 @@ def model_caps(m):
 
     image_gen = pipe in IMAGE_GEN_PIPES or "text-to-image" in tags or "diffusers" in tags or bool(IMAGE_GEN_ARCH.search(arch))
     if image_gen:
-        add("imagegen", "🎨", "Gera imagens", "Modelo de GERAR imagens, não de conversa. Use-o pelo modo 🎨 Imagem (Modelos → Mídia), não aqui.")
+        add("imagegen", "🎨", "Gera imagens", "Modelo de GERAR imagens, não de conversa. Use-o pelo modo 🎨 Imagem (Modelos → Imagem), não aqui.")
     embed = pipe in EMBED_PIPES or "embedding" in name or "sentence-transformers" in tags
     if embed:
         add("embed", "🔎", "Embedding", "Modelo de busca semântica (embeddings). Não serve para conversar.")

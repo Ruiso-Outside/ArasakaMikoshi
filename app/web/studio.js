@@ -9,31 +9,20 @@ const fmtGB = b => b == null ? "—" : (b / 2 ** 30).toFixed(2) + " GB";
 const fmtDur = s => { if (s == null || !isFinite(s)) return "—"; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}h ${m}min` : m ? `${m}min ${x}s` : `${x}s`; };
 const num = (v, d = 4) => v == null ? "—" : (+v).toPrecision(d).replace(/\.?0+$/, "");
 const PRESETS = {
-  fast: { label: "⚡ Rápido", lora_r: 8, lora_alpha: 16, epochs: 1, lr: 2e-4, max_len: 1024, grad_accum: 4 },
-  balanced: { label: "⚖️ Equilibrado", lora_r: 16, lora_alpha: 32, epochs: 2, lr: 2e-4, max_len: 2048, grad_accum: 4 },
-  quality: { label: "💎 Qualidade", lora_r: 32, lora_alpha: 64, epochs: 3, lr: 1e-4, max_len: 4096, grad_accum: 8 },
+  fast: { label: "Rápido", lora_r: 8, lora_alpha: 16, epochs: 1, lr: 2e-4, max_len: 1024, grad_accum: 4 },
+  balanced: { label: "Equilibrado", lora_r: 16, lora_alpha: 32, epochs: 2, lr: 2e-4, max_len: 2048, grad_accum: 4 },
+  quality: { label: "Qualidade", lora_r: 32, lora_alpha: 64, epochs: 3, lr: 1e-4, max_len: 4096, grad_accum: 8 },
 };
 const STATE_LABEL = { starting: "iniciando", loading: "carregando", training: "treinando", done: "concluído", stopped: "parado",
   error: "erro", exporting: "exportando", exported: "exportado" };
 
 // ------------------------------------------------------------------ abrir / fechar / abas
-function openStudio() {
-  document.body.classList.add("studio-open"); $("#studio").hidden = false; $("#studioBtn").classList.add("on");
-  $$("#modes button").forEach(b => b.classList.remove("on"));
+function enterStudio(tab) {
+  ST.tab = tab || "dash";
   refreshStudio(true); clearInterval(ST.timer); ST.timer = setInterval(refreshStudio, 1500);
 }
-function closeStudio() {
-  document.body.classList.remove("studio-open"); $("#studio").hidden = true; $("#studioBtn").classList.remove("on");
-  clearInterval(ST.timer); setMode(S.mode);
-}
-$("#studioBtn").onclick = () => document.body.classList.contains("studio-open") ? closeStudio() : openStudio();
-$("#studioClose").onclick = closeStudio;
-$("#modes").addEventListener("click", () => { if (document.body.classList.contains("studio-open")) closeStudio(); }, true);
-function stTab(tab) {
-  ST.tab = tab; $$(".st-tabs button").forEach(b => b.classList.toggle("on", b.dataset.stTab === tab));
-  $$(".st-pane").forEach(p => p.classList.toggle("on", p.dataset.stPane === tab)); renderStudio(true);
-}
-$(".st-tabs").onclick = e => { const b = e.target.closest("[data-st-tab]"); if (b) stTab(b.dataset.stTab); };
+function leaveStudio() { clearInterval(ST.timer); }
+const stTab = tab => go("train/" + tab);
 
 // ------------------------------------------------------------------ atualização periódica
 async function refreshStudio(full = false) {
@@ -55,7 +44,7 @@ async function refreshStudio(full = false) {
 function renderStudio(full) {
   const st = ST.status; if (!st) return;
   const g = st.gpu;
-  $("#stGpu").innerHTML = g ? `<span>🎮 <b>${(g.vram_used / 1024).toFixed(1)}</b>/${(g.vram_total / 1024).toFixed(0)} GB</span><span>⚙️ <b>${g.util}%</b></span><span>🌡️ <b>${g.temp}°C</b></span><span>⚡ <b>${Math.round(g.power)} W</b></span>` : "";
+  $("#stGpu").innerHTML = g ? `<span>VRAM <b>${(g.vram_used / 1024).toFixed(1)}</b>/${(g.vram_total / 1024).toFixed(0)} GB</span><span>GPU <b>${g.util}%</b></span><span><b>${g.temp}°C</b></span><span><b>${Math.round(g.power)} W</b></span>` : "";
   const task = (S.status?.tasks || []).find(x => x.status === "running" && /treino|Ambiente de treino|exemplos de treino/i.test(x.label));
   const tb = $("#stTask"); tb.hidden = !task;
   if (task) tb.innerHTML = `<b>${esc(task.label)}</b> · ${esc(task.detail || "")}${task.total ? `<div class="bar"><div style="width:${Math.min(100, task.done / task.total * 100)}%"></div></div>` : ""}`;
@@ -77,7 +66,7 @@ function lineChart(title, series, opts = {}) {
   if (y1 === y0) { y1 += 1; y0 -= opts.zero ? 0 : 1; }
   if (x1 === x0) x1 += 1;
   const X = x => P.l + (x - x0) / (x1 - x0) * (W - P.l - P.r), Y = y => P.t + (1 - (y - y0) / (y1 - y0)) * (H - P.t - P.b);
-  const grid = [0, .5, 1].map(f => { const v = y0 + (y1 - y0) * f, y = Y(v); return `<line x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}" stroke="#ffffff10"/><text x="${P.l - 6}" y="${y + 4}" text-anchor="end" fill="#7d8478" font-size="10">${(opts.fmt || num)(v)}</text>`; }).join("");
+  const grid = [0, .5, 1].map(f => { const v = y0 + (y1 - y0) * f, y = Y(v); return `<line x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${P.l - 6}" y="${y + 4}" text-anchor="end" fill="var(--muted)" font-size="10">${(opts.fmt || num)(v)}</text>`; }).join("");
   const lines = series.map(s => {
     let pts = s.points.filter(p => p[1] != null && isFinite(p[1]));
     if (pts.length > 400) { const k = Math.ceil(pts.length / 400); pts = pts.filter((_, i) => i % k === 0 || i === pts.length - 1); }
@@ -85,9 +74,9 @@ function lineChart(title, series, opts = {}) {
     const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
     const area = s.fill ? `<path d="${d}L${X(pts.at(-1)[0]).toFixed(1)},${H - P.b}L${X(pts[0][0]).toFixed(1)},${H - P.b}Z" fill="${s.color}" opacity=".10"/>` : "";
     const dots = s.dots ? pts.map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.6" fill="${s.color}"/>`).join("") : "";
-    return area + `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.8" style="filter:drop-shadow(0 0 3px ${s.color}88)"/>` + dots;
+    return area + `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.8"/>` + dots;
   }).join("");
-  const xl = `<text x="${P.l}" y="${H - 4}" fill="#7d8478" font-size="10">${(opts.xfmt || (v => v))(x0)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end" fill="#7d8478" font-size="10">${(opts.xfmt || (v => v))(x1)}</text>`;
+  const xl = `<text x="${P.l}" y="${H - 4}" fill="var(--muted)" font-size="10">${(opts.xfmt || (v => v))(x0)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end" fill="var(--muted)" font-size="10">${(opts.xfmt || (v => v))(x1)}</text>`;
   return `<div class="chart"><div class="chart-h"><b>${esc(title)}</b><div class="chart-legend">${legend}</div></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${lines}${xl}</svg></div>`;
 }
 
@@ -159,15 +148,15 @@ function renderDash() {
     </div>
     <div class="st-sec">${t("Gráficos")}</div>
     <div class="charts">
-      ${lineChart(t("Loss"), [{ name: t("treino"), color: "#a3e635", points: steps.map(x => [x.step, x.loss]), fill: true },
-        { name: t("avaliação"), color: "#22d3ee", points: evals.map(e => [e.step, e.eval_loss]), dots: true }], { xfmt: v => t("passo {n}", { n: v }) })}
-      ${lineChart(t("Taxa de aprendizado"), [{ name: "lr", color: "#e879f9", points: steps.map(x => [x.step, x.lr]) }], { fmt: v => (+v).toExponential(1), zero: true })}
-      ${lineChart(t("Norma do gradiente"), [{ name: "grad", color: "#fbbf24", points: steps.map(x => [x.step, x.grad_norm]) }])}
-      ${lineChart(t("Velocidade (tokens/s)"), [{ name: "tok/s", color: "#38bdf8", points: steps.map(x => [x.step, x.tok_s]), fill: true }], { fmt: v => Math.round(v), zero: true })}
-      ${lineChart(t("Memória da GPU (GB)"), [{ name: t("placa"), color: "#a3e635", points: gpu.map(x => [x.t, x.vram_used / 1024]), fill: true },
-        { name: t("treino (pico)"), color: "#fb7185", points: steps.map(x => [x.elapsed_s, (x.mem_peak || 0) / 2 ** 30]) }], { fmt: v => (+v).toFixed(1), zero: true, xfmt: v => fmtDur(v) })}
-      ${lineChart(t("Consumo (W) e temperatura (°C)"), [{ name: "W", color: "#fbbf24", points: gpu.map(x => [x.t, x.power]) },
-        { name: "°C", color: "#fb7185", points: gpu.map(x => [x.t, x.temp]) }, { name: t("uso %"), color: "#22d3ee", points: gpu.map(x => [x.t, x.util]) }], { fmt: v => Math.round(v), zero: true, xfmt: v => fmtDur(v) })}
+      ${lineChart(t("Loss"), [{ name: t("treino"), color: "var(--accent)", points: steps.map(x => [x.step, x.loss]), fill: true },
+        { name: t("avaliação"), color: "var(--c2)", points: evals.map(e => [e.step, e.eval_loss]), dots: true }], { xfmt: v => t("passo {n}", { n: v }) })}
+      ${lineChart(t("Taxa de aprendizado"), [{ name: "lr", color: "var(--accent)", points: steps.map(x => [x.step, x.lr]) }], { fmt: v => (+v).toExponential(1), zero: true })}
+      ${lineChart(t("Norma do gradiente"), [{ name: "grad", color: "var(--accent)", points: steps.map(x => [x.step, x.grad_norm]) }])}
+      ${lineChart(t("Velocidade (tokens/s)"), [{ name: "tok/s", color: "var(--accent)", points: steps.map(x => [x.step, x.tok_s]), fill: true }], { fmt: v => Math.round(v), zero: true })}
+      ${lineChart(t("Memória da GPU (GB)"), [{ name: t("placa"), color: "var(--accent)", points: gpu.map(x => [x.t, x.vram_used / 1024]), fill: true },
+        { name: t("treino (pico)"), color: "var(--c3)", points: steps.map(x => [x.elapsed_s, (x.mem_peak || 0) / 2 ** 30]) }], { fmt: v => (+v).toFixed(1), zero: true, xfmt: v => fmtDur(v) })}
+      ${lineChart(t("Consumo (W) e temperatura (°C)"), [{ name: "W", color: "var(--accent)", points: gpu.map(x => [x.t, x.power]) },
+        { name: "°C", color: "var(--c3)", points: gpu.map(x => [x.t, x.temp]) }, { name: t("uso %"), color: "var(--c2)", points: gpu.map(x => [x.t, x.util]) }], { fmt: v => Math.round(v), zero: true, xfmt: v => fmtDur(v) })}
     </div>
     ${["done", "stopped", "exported", "exporting"].includes(r.state) || ex.stage ? exportCardHTML(r) : ""}
     ${accelCardHTML(r)}
@@ -176,13 +165,13 @@ function renderDash() {
   if (box.dataset.sig !== html) { const y = $(".st-body").scrollTop; box.innerHTML = html; box.dataset.sig = html; $(".st-body").scrollTop = y; }
 }
 function accelCardHTML(r) {
-  if (r.draft_for) return `<div class="st-card"><b>⚡ ${t("Draft model de {n}", { n: esc(r.parent_name || "") })}</b>
+  if (r.draft_for) return `<div class="st-card"><b>${t("Draft model de {n}", { n: esc(r.parent_name || "") })}</b>
     <p class="muted small-note">${t("Gere o modelo em Q8_0: ao terminar, ele é ligado automaticamente como draft model (speculative decoding) do modelo de origem (se ele já tiver sido gerado).")}</p></div>`;
   if (!r.has_adapter || !["done", "stopped", "exported"].includes(r.state)) return "";
   const busy = ST.status?.active;
-  return `<div class="st-sec">⚡ ${t("Draft model (speculative decoding)")}</div><div class="st-card">
+  return `<div class="st-sec">${t("Draft model (speculative decoding)")}</div><div class="st-card">
     <p>${t("Treina um modelo pequeno da mesma família ({b}) com os mesmos exemplos desta IA. Ele escreve um rascunho de vários tokens e a sua IA só confere: as respostas saem mais rápidas, com a mesma qualidade.", { b: esc((r.draft_base || "").split("/").pop() || "—") })}</p>
-    <div class="st-row"><button class="st-btn" data-st-accel="${r.id}" ${r.draft_base && !busy ? "" : "disabled"}>⚡ ${t("Treinar draft model")}</button>
+    <div class="st-row"><button class="st-btn" data-st-accel="${r.id}" ${r.draft_base && !busy ? "" : "disabled"}>${t("Treinar draft model")}</button>
       <span class="muted small-note">${r.draft_base ? t("Leva bem menos tempo que o treino principal. Ocupa ~0,5 a 1 GB a mais de VRAM quando ativo.") : t("Não há modelo pequeno conhecido para esta família.")}</span></div>
     <span class="muted small-note">${t("Sem treinar nada, você também pode ligar o speculative decoding N-gram em Modelos (acelera muito edições de código).")}</span></div>`;
 }
@@ -208,12 +197,12 @@ function exportCardHTML(r) {
 function renderRuns() {
   const runs = ST.status.runs, box = $("#stRuns");
   const html = runs.length ? runs.map(r => `<div class="run-row" data-st-open="${r.id}">
-      <div><b>${esc(r.name || r.id)}${(r.generation || 1) > 1 ? ` <span class="gen-tag">v${r.generation}</span>` : ""}${r.draft_for ? ` <span class="gen-tag">⚡</span>` : ""}</b><small>${esc(r.base_repo || "")}${r.parent_name ? " · " + esc(t("continua de {n}", { n: r.parent_name })) : ""}</small></div>
+      <div><b>${esc(r.name || r.id)}${(r.generation || 1) > 1 ? ` <span class="gen-tag">v${r.generation}</span>` : ""}${r.draft_for ? ` <span class="gen-tag">draft</span>` : ""}</b><small>${esc(r.base_repo || "")}${r.parent_name ? " · " + esc(t("continua de {n}", { n: r.parent_name })) : ""}</small></div>
       <div><span class="st-state ${r.state}">${t(STATE_LABEL[r.state] || r.state)}</span><small>${r.started ? new Date(r.started * 1000).toLocaleString() : ""}</small></div>
       <div>${num(r.last?.loss)}<small>${t("loss")}</small></div>
       <div>${r.last?.step ? `${r.last.step}/${r.last.total_steps}` : "—"}<small>${t("passos")}</small></div>
       <div>${r.energy_wh ? (+r.energy_wh).toFixed(1) + " Wh" : "—"}<small>${t("energia")}</small></div>
-      <button class="icon-btn" data-st-del="${r.id}" title="${esc(t("Apagar"))}">🗑️</button></div>`).join("")
+      <button class="icon-btn" data-st-del="${r.id}" title="${esc(t("Apagar"))}">${ico("trash")}</button></div>`).join("")
     : `<p class="muted">${t("Nenhuma run ainda. Crie uma na aba Nova run.")}</p>`;
   if (box.dataset.sig !== html) { box.innerHTML = html; box.dataset.sig = html; }
 }
@@ -223,10 +212,10 @@ function renderEnv() {
   const e = ST.status.env, p = e.probe || {}, box = $("#stEnv");
   const busy = (S.status?.tasks || []).some(x => x.status === "running" && /Ambiente de treino/.test(x.label));
   const html = `<div class="st-card ${e.installed ? "hi" : ""}">
-    <b style="font-size:15px">${e.installed ? "✅ " + t("Ambiente de treino pronto") : t("Ambiente de treino não instalado")}</b>
+    <b style="font-size:15px">${e.installed ? "" + t("Ambiente de treino pronto") : t("Ambiente de treino não instalado")}</b>
     <p class="muted small-note" style="margin:0">${t("Instala uma vez, dentro do app (engine/train): Python 3.12 portátil, PyTorch com CUDA, transformers, peft (LoRA), bitsandbytes (4 bits) e os conversores do llama.cpp. Cerca de 5 a 6 GB. Os modelos base são baixados do Hugging Face na primeira execução.")}</p>
     ${p.torch ? `<div class="st-grid">${kpi("PyTorch", esc(p.torch || "—"), p.cuda_version ? "CUDA " + esc(p.cuda_version) : "")}${kpi("Placa", esc(p.device || "—"), p.capability ? t("arquitetura {c}", { c: p.capability }) : "")}
-      ${kpi("VRAM", p.vram_gb ? p.vram_gb + " GB" : "—", "")}${kpi("4 bits (bitsandbytes)", p.bnb ? "✅" : "❌", esc(p.bnb_error || ""))}${kpi("Python", esc(p.python || "—"), "")}${kpi("Espaço usado", fmtSize(e.size || 0), "")}</div>` : ""}
+      ${kpi("VRAM", p.vram_gb ? p.vram_gb + " GB" : "—", "")}${kpi("4 bits (bitsandbytes)", p.bnb ? "✓" : "", esc(p.bnb_error || ""))}${kpi("Python", esc(p.python || "—"), "")}${kpi("Espaço usado", fmtSize(e.size || 0), "")}</div>` : ""}
     ${p.error ? `<div class="warn-box">${esc(p.error)}</div>` : ""}
     <div class="st-row"><button class="st-btn" data-st-install ${busy ? "disabled" : ""}>${e.installed ? t("Reinstalar / atualizar") : t("Instalar o ambiente de treino")}</button>
       ${e.installed ? `<button class="btn danger" data-st-uninstall>${t("Remover")}</button>` : ""}</div></div>`;
@@ -256,10 +245,10 @@ async function renderData() {
       </div>
       <div class="st-sec">${t("Adicionar exemplos")}</div>
       <div class="st-card"><div class="st-row">
-        <button class="btn" data-st-gen>🤖 ${t("Gerar a partir de pastas")}</button>
-        <button class="btn" data-st-impchats>💬 ${t("Importar todas as conversas")}</button>
-        <label class="btn" style="flex-direction:row">📄 ${t("Importar JSONL")}<input type="file" id="stJsonl" accept=".jsonl,.json,.txt" hidden></label>
-        <button class="btn" data-st-add>✍️ ${t("Escrever um exemplo")}</button></div>
+        <button class="btn" data-st-gen>${t("Gerar a partir de pastas")}</button>
+        <button class="btn" data-st-impchats>${t("Importar todas as conversas")}</button>
+        <label class="btn" style="flex-direction:row">${t("Importar JSONL")}<input type="file" id="stJsonl" accept=".jsonl,.json,.txt" hidden></label>
+        <button class="btn" data-st-add>${t("Escrever um exemplo")}</button></div>
         <div id="stGenForm" hidden><div class="grid">
           <label class="full">${t("Pastas (ex.: a pasta Source do projeto da Unreal, documentação)")}<div class="st-row"><span id="stGenFolders" class="muted small-note">${t("nenhuma")}</span><button class="btn small" data-st-addfolder>+ ${t("Pasta")}</button></div></label>
           <label>${t("Assunto")}<input class="input" id="stGenTopic" value="Unreal Engine 5 e C++"></label>
@@ -284,8 +273,8 @@ const msgOf = (x, role) => (x.messages.find(m => m.role === role) || {}).content
 function exHTML(x) {
   return `<div class="ex ${x.status}" data-ex="${x.id}"><div class="q">${esc(msgOf(x, "user"))}</div><div class="a">${esc(msgOf(x, "assistant"))}</div>
     <div class="meta"><span>${esc(x.source || "")}</span><span class="spacer"></span>
-      ${x.status !== "approved" ? `<button class="btn small" data-st-rev="approved">✓ ${t("Aprovar")}</button>` : ""}${x.status !== "rejected" ? `<button class="btn small" data-st-rev="rejected">✗ ${t("Rejeitar")}</button>` : ""}
-      <button class="btn small" data-st-edit>${t("Editar")}</button><button class="btn small danger" data-st-rev="delete">🗑️</button></div></div>`;
+      ${x.status !== "approved" ? `<button class="btn small" data-st-rev="approved">✓ ${t("Aprovar")}</button>` : ""}${x.status !== "rejected" ? `<button class="btn small" data-st-rev="rejected">${t("Rejeitar")}</button>` : ""}
+      <button class="btn small" data-st-edit>${t("Editar")}</button><button class="btn small danger" data-st-rev="delete">${ico("trash")}</button></div></div>`;
 }
 function exEditHTML(x) {
   return `<div class="ex approved" data-ex="${x.id}"><label>${t("Pedido")}<textarea class="input" id="stExU">${esc(msgOf(x, "user"))}</textarea></label>
@@ -303,8 +292,8 @@ function renderNew() {
       <div class="grid"><label>${t("Nome da IA")}<input class="input" id="stName" value="${esc(ls("stName", "IA Unreal"))}"></label>
         <label>${t("Dataset")}<select class="input" id="stDsPick">${dss.map(d => `<option value="${d.id}" ${d.id === ST.ds ? "selected" : ""}>${esc(d.name)} · ${t("{n} aprovados", { n: d.approved })}</option>`).join("") || `<option value="">${t("Crie um dataset na aba Dados")}</option>`}</select></label></div>
       <div class="st-sec" style="margin-top:4px">${t("Ponto de partida")}</div>
-      <div class="preset-row"><button class="preset ${ST.from === "new" ? "sel" : ""}" data-st-from="new">✨ ${t("Do zero (modelo base)")}</button>
-        <button class="preset ${ST.from === "continue" ? "sel" : ""}" data-st-from="continue">🔁 ${t("Continuar uma IA já treinada")}</button></div>
+      <div class="preset-row"><button class="preset ${ST.from === "new" ? "sel" : ""}" data-st-from="new">${t("Do zero (modelo base)")}</button>
+        <button class="preset ${ST.from === "continue" ? "sel" : ""}" data-st-from="continue">${t("Continuar uma IA já treinada")}</button></div>
       ${ST.from === "continue" ? continueHTML(st) : `
       <div class="st-sec">${t("Modelo base")}</div>
       <div class="base-cards">${st.base_models.map(b => `<div class="base-card ${b.repo === ST.base ? "sel" : ""}" data-st-base="${esc(b.repo)}"><b>${esc(b.repo.split("/")[1])}</b>
@@ -327,7 +316,7 @@ function renderNew() {
           <label class="check"><input type="checkbox" id="st4b" checked> ${t("Carregar o modelo em 4 bits (QLoRA): usa bem menos VRAM")}</label>
           <label class="check"><input type="checkbox" id="stFree" checked> ${t("Descarregar os modelos do chat antes de treinar")}</label>
         </div></details>
-      <div class="st-row"><button class="st-btn" data-st-start ${st.env.installed && !st.active ? "" : "disabled"}>🚀 ${t("Começar o treino")}</button>
+      <div class="st-row"><button class="st-btn" data-st-start ${st.env.installed && !st.active ? "" : "disabled"}>${t("Começar o treino")}</button>
         ${st.active ? `<span class="muted">${t("Já existe um treino rodando.")}</span>` : ""}</div>
     </div>`;
 }
@@ -340,7 +329,7 @@ function continueHTML(st) {
       <small>${esc((r.base_repo || "").split("/").pop())} · ${esc(r.dataset || "")}</small>
       <small>${r.started ? new Date(r.started * 1000).toLocaleDateString() : ""} · ${t("loss")} ${num(r.result?.final_loss ?? r.last?.loss)}</small></div>`).join("")
       || `<p class="muted">${t("Nenhum treino concluído ainda. Treine uma IA do zero primeiro, ou use a pasta de um adaptador LoRA.")}</p>`}</div>
-    <div class="st-row"><button class="st-btn ghost" data-st-pfolder>📂 ${t("Usar a pasta de um adaptador LoRA")}</button>
+    <div class="st-row"><button class="st-btn ghost" data-st-pfolder>${t("Usar a pasta de um adaptador LoRA")}</button>
       ${ST.parentFolder ? `<span class="base-card sel" style="cursor:default">${esc(ST.parentFolder)}</span>` : ""}</div>
     <label class="check"><input type="checkbox" id="stReplay" checked> ${t("Revisar também os exemplos dos treinos anteriores (recomendado: evita que a IA esqueça o que já aprendeu)")}</label>
     <small class="muted">${t("A IA continua com o mesmo modelo base e o mesmo tamanho de adaptador (LoRA r/alpha). Escolha no Dataset o conteúdo novo. Arquivos .gguf não podem ser treinados de novo: o treino continua a partir do adaptador LoRA salvo na run.")}</small>`;

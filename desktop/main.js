@@ -52,7 +52,7 @@ const MAIN_I18N = {
   "IA local continua rodando": ["IA local is still running", "IA local sigue en ejecución"],
   "Use {k} para uma pergunta rápida. Para sair, clique com o botão direito no ícone perto do relógio.": ["Use {k} for a quick question. To quit, right-click the icon next to the clock.", "Usa {k} para una pregunta rápida. Para salir, haz clic derecho en el ícono junto al reloj."],
   "Atualização da IA local": ["IA local update", "Actualización de IA local"],
-  "A versão {v} precisa do pacote completo. Abra Configurações → App desktop.": ["Version {v} needs the full package. Open Settings → Desktop app.", "La versión {v} necesita el paquete completo. Abre Configuración → App de escritorio."],
+  "A versão {v} precisa do pacote completo. Abra Configurações → Geral.": ["Version {v} needs the full package. Open Settings → General.", "La versión {v} necesita el paquete completo. Abre Configuración → General."],
   "Baixando a versão {v} em segundo plano...": ["Downloading version {v} in the background...", "Descargando la versión {v} en segundo plano..."],
   "A versão {v} da IA local está pronta.": ["IA local version {v} is ready.", "La versión {v} de IA local está lista."],
   "Reinicie para atualizar agora. Se preferir, a atualização será aplicada quando você fechar o app.": ["Restart to update now. Or the update will be applied when you close the app.", "Reinicia para actualizar ahora. Si prefieres, la actualización se aplicará al cerrar la app."],
@@ -71,7 +71,7 @@ const MAIN_I18N = {
   "Escolher outra pasta...": ["Choose another folder...", "Elegir otra carpeta..."],
   "Pasta de dados da IA local": ["IA local data folder", "Carpeta de datos de IA local"],
   "O atalho {k} já está em uso por outro programa.": ["The shortcut {k} is already used by another program.", "El atajo {k} ya lo usa otro programa."],
-  "Escolha outro em Configurações → App desktop.": ["Choose another one in Settings → Desktop app.", "Elige otro en Configuración → App de escritorio."],
+  "Escolha outro em Configurações → Pergunta rápida.": ["Choose another one in Settings → Quick ask.", "Elige otro en Configuración → Pregunta rápida."],
 };
 let uiLang = null;
 const curLang = () => {
@@ -628,7 +628,7 @@ async function checkForUpdates() {
       // a versao nova troca o Electron: precisa do instalador completo
       sendUpdateState({ status: "manual", version: m.version });
       if (Notification.isSupported())
-        new Notification({ title: tm("Atualização da IA local"), icon: ICON, body: tm("A versão {v} precisa do pacote completo. Abra Configurações → App desktop.", { v: m.version }) }).show();
+        new Notification({ title: tm("Atualização da IA local"), icon: ICON, body: tm("A versão {v} precisa do pacote completo. Abra Configurações → Geral.", { v: m.version }) }).show();
       return;
     }
     await downloadPatch(m);
@@ -782,7 +782,7 @@ app.whenReady().then(async () => {
 
   if (busy.includes(prettyKey(config.hotkey))) {
     dialog.showMessageBox({ type: "warning", title: "IA local", message: tm("O atalho {k} já está em uso por outro programa.", { k: prettyKey(config.hotkey) }),
-      detail: tm("Escolha outro em Configurações → App desktop.") });
+      detail: tm("Escolha outro em Configurações → Pergunta rápida.") });
   }
   diag(`app iniciado (versão ${app.getVersion()})`);
   initUpdater();

@@ -52,8 +52,8 @@
   // ícones do Piphin UI no lugar dos emojis (a página principal já está montada quando este script roda)
   const ICONS = {
     '[data-mode="chat"] .ri': "message-square", '[data-mode="codex"] .ri': "square-terminal", '[data-mode="image"] .ri': "palette",
-    '[data-mode="agents"] .ri': "users", '[data-open="kbModal"] .ri': "library", '[data-open="modelsModal"] .ri': "brain-circuit",
-    "#studioBtn .ri": "flask-conical", '[data-open="backupModal"] .ri': "save", '[data-open="settingsModal"] .ri': "settings",
+    '[data-mode="agents"] .ri': "users", '#nav [data-go="docs"] .ri': "library", '#nav [data-go="models"] .ri': "brain-circuit",
+    '#nav [data-go="connect"] .ri': "puzzle", "#studioBtn .ri": "flask-conical", '#nav [data-go="settings"] .ri': "settings",
   };
   for (const [sel, name] of Object.entries(ICONS)) {
     const el = document.querySelector(sel);

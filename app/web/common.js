@@ -2,6 +2,14 @@
 // Funcoes compartilhadas entre a janela principal e a pergunta rapida.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// cor de destaque (Configurações → Geral): vale para todas as janelas; na Central quem manda é o tema dela
+const ACCENTS = { green: ["Verde", "#5ef38c"], amber: ["Âmbar", "#ffb454"], cyan: ["Ciano", "#5fd7ff"], ice: ["Gelo", "#e6ebe8"] };
+function applyAccent() {
+  let a = "green"; try { a = localStorage.getItem("accent") || a; } catch {}
+  document.documentElement.dataset.accent = ACCENTS[a] ? a : "green";
+}
+applyAccent();
+addEventListener("storage", e => { if (e.key === "accent") applyAccent(); });
 
 async function api(path, opts = {}) {
   const init = { method: opts.method || "GET", headers: { "Content-Type": "application/json" } };
@@ -16,6 +24,8 @@ const post = (p, body = {}) => api(p, { method: "POST", body });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtSize = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(0) + " MB" : (b / 1e3).toFixed(0) + " KB";
 const fmtNum = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+// conversas antigas foram salvas com um emoji do modo no começo do título: ele não aparece mais
+const chatName = c => (c.title || "").replace(/^(🛠️|🎨|👥|⚡)\s*/u, "");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 // ------------------------------------------------------------------ markdown
 function inline(s) { // s ja escapado
@@ -99,13 +109,13 @@ function splitThink(msg) {
 function webBoxHTML(w, streaming) {
   const label = { query: t("Criando a consulta de pesquisa..."), search: t("Pesquisando: “{q}”...", { q: esc(w.query) }),
                   read: t("Lendo {n} páginas sobre “{q}”...", { n: w.sources?.length || 0, q: esc(w.query) }) }[w.stage];
-  if (label) return `<div class="web-box"><span class="status">🌐 ${label}</span></div>`;
-  if (w.stage === "error") return `<div class="web-box"><span class="status err">🌐 ${esc(w.text)}${w.query ? ` (${t("consulta")}: “${esc(w.query)}”)` : ""}. ${t("Respondendo sem a web.")}</span></div>`;
+  if (label) return `<div class="web-box"><span class="status">${label}</span></div>`;
+  if (w.stage === "error") return `<div class="web-box"><span class="status err">${esc(w.text)}${w.query ? ` (${t("consulta")}: “${esc(w.query)}”)` : ""}. ${t("Respondendo sem a web.")}</span></div>`;
   const items = (w.sources || []).map(s => {
     let host = ""; try { host = new URL(s.url).hostname.replace(/^www\./, ""); } catch {}
     return `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || host)}</a><small>${esc(host)}</small></li>`;
   }).join("");
-  return `<details class="web-box"${streaming ? " open" : ""}><summary>${t("🌐 Pesquisou “{q}” · {n} fontes", { q: esc(w.query), n: w.sources?.length || 0 })}</summary><ol>${items}</ol></details>`;
+  return `<details class="web-box"${streaming ? " open" : ""}><summary>${t("Pesquisou “{q}” · {n} fontes", { q: esc(w.query), n: w.sources?.length || 0 })}</summary><ol>${items}</ol></details>`;
 }
 
 function linkCitations(html, sources) {

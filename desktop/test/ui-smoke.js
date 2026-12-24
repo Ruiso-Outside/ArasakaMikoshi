@@ -85,11 +85,17 @@ async function main() {
   await waitFor(() => js(`document.querySelectorAll("#chatList > *").length > 0`), "a conversa aparecer na lista");
   step("conversa salva na barra lateral");
 
-  await js(`document.querySelector('[data-open="settingsModal"]').click()`);
-  if (!(await js(`document.querySelector("#settingsModal").classList.contains("open")`))) fail("Configurações não abriu");
-  await js(`document.querySelector("#settingsModal [data-close]").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`); // o ✕ fecha no mousedown
-  if (await js(`document.querySelector("#settingsModal").classList.contains("open")`)) fail("Configurações não fechou");
-  step("Configurações abre e fecha");
+  // cada função em uma página: Configurações, Modelos, Conexões...
+  const page = () => js(`document.querySelector(".view:not([hidden])").dataset.page + "/" + NAV.tab`);
+  for (const [name, at] of Object.entries({ settings: "general", models: "local", connect: "programs", docs: "", train: "dash" })) {
+    await js(`document.querySelector('#nav [data-go="${name}"]').click()`);
+    if (await page() !== `${name}/${at}`) fail(`a página ${name} não abriu (${await page()})`);
+  }
+  await js(`go("connect/programs")`);
+  if (!(await js(`!!document.querySelector("#mcpList").offsetParent && !document.querySelector('[data-page="sprites"] [id^="mcp"]')`))) fail("as conexões MCP não estão em Conexões");
+  await js(`document.querySelector('#modes [data-mode="chat"]').click()`);
+  if (await page() !== "chat/") fail("não voltou ao chat");
+  step("páginas abrem pela barra lateral e o chat volta");
 
   // menu da conversa: fixar no alto
   await js(`document.querySelector("#chatList .chat-item .more").click()`);
@@ -160,12 +166,12 @@ async function main() {
 
   // O que carregar: desligar o Codex tira o botão da tela e sai do modo; ligar traz de volta
   const shown = sel => js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).display !== "none"`);
-  await js(`document.querySelector('[data-open="settingsModal"]').click(); showSettingsTab("parts")`);
+  await js(`go("settings/parts")`);
   await waitFor(() => js(`!!document.querySelector('[data-part-switch="codex"]')`), "a lista de O que carregar aparecer");
   await js(`document.querySelector('[data-part-switch="codex"]').click()`);
   await waitFor(async () => !(await shown('#modes [data-mode="codex"]')) && await js(`S.mode === "chat"`), "o Codex sumir e o modo voltar ao Chat");
   await js(`document.querySelector('[data-parts-preset="min"]').click()`);
-  await waitFor(async () => !(await shown("#studioBtn")) && !(await shown('[data-set-tab="jarvis"]')), "Só o chat esconder o resto");
+  await waitFor(async () => !(await shown("#studioBtn")) && !(await shown('[data-tab="settings/jarvis"]')), "Só o chat esconder o resto");
   if (!(await shown('#modes [data-mode="chat"]'))) fail("o Chat sumiu");
   await js(`document.querySelector('[data-parts-preset="all"]').click()`);
   await waitFor(async () => await shown('#modes [data-mode="codex"]') && await shown("#studioBtn"), "Ligar tudo trazer as partes de volta");

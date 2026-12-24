@@ -184,4 +184,4 @@ async function processFile(file, onStatus, ctx) {
   throw new Error("tipo de arquivo não suportado");
 }
 
-const ATTACH_ICON = { text: "📄", image: "🖼️", audio: "🎵", video: "🎬", pdf: "📕", office: "📘", unknown: "📎" };
+const ATTACH_ICON = { image: "image", audio: "sound", video: "play" }; // nomes em icons.js; o resto usa "file"
