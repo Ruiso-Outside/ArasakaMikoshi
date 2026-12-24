@@ -14,14 +14,14 @@ function constructChipHTML(c) {
   return `<span class="mcp-dot"></span> Construct · ${t("desconectado")}`;
 }
 function constructTitle(c) {
-  if (!c || !c.installed) return t("Arasaka Construct não encontrado neste PC. Instale pela Arasaka Central (aba Apps).");
+  if (!c || !c.installed) return t("Arasaka Construct não encontrado neste PC. Instale pela Central (aba Apps).");
   return [`Arasaka Construct ${c.version || ""} (MCP)`, c.project ? t("Projeto: {p}", { p: c.project }) : t("Sem projeto aberto"),
     c.error ? trText(c.error) : "", c.command].filter(Boolean).join("\n");
 }
 async function refreshConstructChip() {
   clearTimeout(SP.chipTimer);
   let c; try { c = await api("/api/construct"); } catch { SP.chipTimer = setTimeout(refreshConstructChip, 15000); return; }
-  // enquanto conecta (a Mikoshi conecta sozinha logo depois de abrir), olha de novo logo
+  // enquanto conecta (a IA local conecta sozinha logo depois de abrir), olha de novo logo
   SP.chipTimer = setTimeout(refreshConstructChip, c.installed && c.state !== "pronto" && c.state !== "erro" && (SP.chipTries = (SP.chipTries || 0) + 1) < 20 ? 1500 : 15000);
   for (const el of [$("#constructChip"), $("#spConstructPill")]) {
     if (!el) continue;
@@ -189,7 +189,7 @@ function showResult(r) {
           <button class="btn primary" id="spSend" ${c.project ? "" : "disabled"}>${t("Enviar")}</button></div>
         <small class="muted">${c.project ? t("Grava assets/mikoshi/<nome>.png e sprites/<nome>.sprite.luau em {p}", { p: c.project }) : t("Escolha um projeto do Construct abaixo.")}</small>
         <div id="spSendLog"></div>`
-      : `<small class="muted">${t("Arasaka Construct não encontrado neste PC. Instale pela Arasaka Central (aba Apps).")}</small>`}
+      : `<small class="muted">${t("Arasaka Construct não encontrado neste PC. Instale pela Central (aba Apps).")}</small>`}
     </div>`;
 }
 $("#spResult").addEventListener("click", async e => {
@@ -225,15 +225,15 @@ function renderConstruct() {
     <div class="row">${constructChipHTML(c)}<span class="spacer"></span>
       ${c.installed ? `<button class="btn small" data-c="connect">${c.state === "pronto" ? t("Reconectar") : t("Conectar")}</button>` : ""}</div>
     ${c.error ? `<div class="err-text small-note">${esc(trText(c.error))}</div>` : ""}
-    ${c.installed ? `<small class="muted">${t("Conecta sozinha ao abrir: a Mikoshi acha o editor ({cmd}) e conversa com ele por MCP. As ferramentas dele ficam no Codex (Configurações → MCP).", { cmd: c.command })}</small>
-      ${c.state === "pronto" && !c.can_sprites ? `<div class="warn-box">${t("Este Construct é antigo e não recebe imagens. Atualize-o pela Arasaka Central para enviar sprites.")}</div>` : ""}
+    ${c.installed ? `<small class="muted">${t("Conecta sozinha ao abrir: a IA local acha o editor ({cmd}) e conversa com ele por MCP. As ferramentas dele ficam no Codex (Configurações → MCP).", { cmd: c.command })}</small>
+      ${c.state === "pronto" && !c.can_sprites ? `<div class="warn-box">${t("Este Construct é antigo e não recebe imagens. Atualize-o pela Central para enviar sprites.")}</div>` : ""}
       <div class="sp-label">${t("Projeto")}</div>
       <div class="sp-row"><select id="spProject" class="input">${opts || `<option value="">${t("(nenhum projeto recente)")}</option>`}${c.project && !(c.recent || []).includes(c.project) ? `<option selected value="${esc(c.project)}">${esc(c.project)}</option>` : ""}</select>
         <button class="btn small" data-c="pick">${t("Outra pasta…")}</button></div>
       <small class="muted">${c.project_choice ? t("Escolhido por você.") : t("Sem escolha: usa o projeto aberto por último no editor.")}</small>`
-    : `<small class="muted">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Arasaka Central (aba Apps); a Mikoshi conecta sozinha depois.")}</small>`}
-    <details class="sp-mcp"><summary>${t("Usar os sprites da Mikoshi em outros assistentes")}</summary>
-      <small class="muted">${t("A Mikoshi também é um servidor MCP (generate_sprite, pixelate_image, sprite_status). No Claude Code, junto com o Construct:")}</small>
+    : `<small class="muted">${t("Não encontrei o editor neste PC. Instale o Arasaka Construct pela Central (aba Apps); a IA local conecta sozinha depois.")}</small>`}
+    <details class="sp-mcp"><summary>${t("Usar os sprites da IA local em outros assistentes")}</summary>
+      <small class="muted">${t("A IA local também é um servidor MCP (generate_sprite, pixelate_image, sprite_status). No Claude Code, junto com o Construct:")}</small>
       <div class="code"><pre><code>${esc(mcpCmd)}</code></pre></div></details>`;
 }
 $("#spConstruct").addEventListener("click", async e => {

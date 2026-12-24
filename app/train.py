@@ -1,4 +1,4 @@
-"""Estudio de treino do Arasaka Mikoshi: ambiente de treino, conjuntos de dados, execucoes e exportacao.
+"""Estudio de treino da IA local: ambiente de treino, conjuntos de dados, execucoes e exportacao.
 
 Tudo fica dentro do app: o ambiente (Python 3.12 + PyTorch CUDA, instalado pelo uv) em engine/train,
 os conjuntos de dados e as execucoes em data/train. O treino roda em outro processo (train_worker.py);
@@ -15,6 +15,7 @@ import time
 import tarfile
 import uuid
 import zipfile
+import safeio
 from collections import deque
 from pathlib import Path
 
@@ -163,7 +164,7 @@ def install(task):
         pass
     task["detail"] = "Testando a placa de vídeo com o PyTorch..."
     info = probe()
-    (ENGINE / "env.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(ENGINE / "env.json", json.dumps(info, ensure_ascii=False, indent=1))
     if not info.get("ok"):
         raise RuntimeError("O PyTorch foi instalado mas não conseguiu usar a GPU: " + str(info.get("error") or info))
     task["detail"] = f"Pronto: PyTorch {info.get('torch')} · {info.get('device')}"
@@ -263,8 +264,8 @@ def ds_create(name, system=""):
     did = uuid.uuid4().hex[:10]
     d = DATA / "datasets" / did
     d.mkdir(parents=True)
-    (d / "meta.json").write_text(json.dumps({"id": did, "name": (name or "Dataset")[:80], "system": system[:4000],
-                                             "created": time.time()}, ensure_ascii=False), "utf-8")
+    safeio.write_text(d / "meta.json", json.dumps({"id": did, "name": (name or "Dataset")[:80], "system": system[:4000],
+                                             "created": time.time()}, ensure_ascii=False))
     (d / "examples.jsonl").write_text("", "utf-8")
     return ds_meta(did)
 
@@ -276,7 +277,7 @@ def ds_update(did, name=None, system=None):
         m["name"] = name[:80]
     if system is not None:
         m["system"] = system[:4000]
-    p.write_text(json.dumps(m, ensure_ascii=False), "utf-8")
+    safeio.write_text(p, json.dumps(m, ensure_ascii=False))
     return ds_meta(did)
 
 
@@ -497,9 +498,9 @@ class Run:
                 "n_steps": len(self.steps)}
 
     def save(self):
-        (self.dir / "run.json").write_text(json.dumps({**self.summary(), "cfg": {k: v for k, v in self.cfg.items() if k != "hf_token"},
+        safeio.write_text(self.dir / "run.json", json.dumps({**self.summary(), "cfg": {k: v for k, v in self.cfg.items() if k != "hf_token"},
                                                         "steps": self.steps, "evals": self.evals, "gpu": self.gpu[-900:],
-                                                        "events": list(self.events)}, ensure_ascii=False), "utf-8")
+                                                        "events": list(self.events)}, ensure_ascii=False), sync=False)
 
     def handle(self, ev):
         t = ev.get("type")
@@ -621,7 +622,7 @@ def run_start(cfg):
                     n_replay += push(json.loads(line)["messages"])
                 except (ValueError, KeyError):
                     continue
-    (d / "dataset.jsonl").write_text("\n".join(lines) + "\n", "utf-8")
+    safeio.write_text(d / "dataset.jsonl", "\n".join(lines) + "\n")
     if parent:
         shutil.copytree(parent["adapter"], d / "parent_adapter")  # a execucao nao depende da anterior continuar existindo
     full = {"name": (cfg.get("name") or "Minha IA")[:60], "base_repo": parent["base_repo"] if parent else cfg["base_repo"],
@@ -635,7 +636,7 @@ def run_start(cfg):
     if parent:
         full.update(parent_adapter=str(d / "parent_adapter"), parent_run=parent.get("run", ""), parent_name=parent["name"],
                     generation=parent["generation"] + 1, lora_r=parent["lora_r"], lora_alpha=parent["lora_alpha"])
-    (d / "config.json").write_text(json.dumps(full, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(d / "config.json", json.dumps(full, ensure_ascii=False, indent=1))
     if cfg.get("free_gpu", True):
         _hooks.get("free_gpu", lambda: None)()  # o treino precisa da VRAM toda
     run = Run(rid, full)
@@ -672,7 +673,7 @@ def _draft_start(cfg):
             "save_every": 100, "seed": int(cfg.get("seed", 42)), "quant4bit": bool(cfg.get("quant4bit", True)), "hf_token": cfg.get("hf_token", ""),
             "new_examples": n, "replay_examples": 0, "draft_for": src, "parent_name": pc.get("name", src),
             "target_base": pc["base_repo"], "generation": int(pc.get("generation", 1))}
-    (d / "config.json").write_text(json.dumps(full, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(d / "config.json", json.dumps(full, ensure_ascii=False, indent=1))
     if cfg.get("free_gpu", True):
         _hooks.get("free_gpu", lambda: None)()
     run = Run(rid, full)
@@ -783,7 +784,7 @@ def run_export(rid, name, quant="Q4_K_M"):
     llama = Path(_hooks["llama_dir"]() or ".")
     r.cfg.update(out_path=str(out), quant_type=quant, convert_script=str(ENGINE / "convert" / "convert_hf_to_gguf.py"),
                  quantize_exe=str(llama / ("llama-quantize.exe" if WIN else "llama-quantize")))
-    (d / "config.json").write_text(json.dumps(r.cfg, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(d / "config.json", json.dumps(r.cfg, ensure_ascii=False, indent=1))
     r.state, r.export, r.error = "exporting", {"stage": "start", "quant": quant}, ""
 
     def after():

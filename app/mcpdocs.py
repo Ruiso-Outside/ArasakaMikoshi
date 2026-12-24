@@ -1,7 +1,7 @@
 """Documentacao de um servidor MCP no prompt do Codex, sem depender de o modelo ir buscar.
 
 Um modelo local pequeno quase nunca para para ler a documentacao antes de agir: ele chuta a API. Para os servidores
-que publicam a documentacao como recurso MCP (o Arasaka Construct: demonic://readme), a Mikoshi le esse recurso uma
+que publicam a documentacao como recurso MCP (o Arasaka Construct: demonic://readme), a IA local le esse recurso uma
 vez, divide pelos titulos e, a cada pedido, poe no prompt so os trechos que tem a ver com o pedido (busca por palavras,
 com peso maior para palavras raras e para o titulo). Sem bibliotecas: funciona no Python do sistema.
 """

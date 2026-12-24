@@ -1,7 +1,7 @@
-// Espera o servidor Python do módulo subir e abre a interface do Arasaka Mikoshi (servida por ele).
+// Espera o servidor Python do módulo subir e abre a interface da IA local (servida por ele).
 const $ = (s) => document.querySelector(s);
 const MSG = {
-  python: ["Python não encontrado", "O Arasaka Mikoshi precisa do Python 3.9 ou mais novo. Instale em python.org marcando \"Add python.exe to PATH\" e tente de novo."],
+  python: ["Python não encontrado", "A IA local precisa do Python 3.9 ou mais novo. Instale em python.org marcando \"Add python.exe to PATH\" e tente de novo."],
   timeout: ["O servidor não respondeu", "Veja o log em %APPDATA%\\Arasaka Central\\module-data\\llm-local\\server.log e tente de novo."],
   home: ["Pasta dos modelos indisponível", "A pasta %HOME% está num disco que não está conectado ou montado. Conecte o disco e clique em Tentar de novo, ou escolha outra pasta."],
   crashed: ["O servidor parou várias vezes", "Veja o log em %APPDATA%\\Arasaka Central\\module-data\\llm-local\\server.log e tente de novo."],
@@ -26,7 +26,7 @@ $("#retry").onclick = async () => {
   $("#retry").hidden = true;
   $("#home").hidden = true;
   $("#spin").hidden = false;
-  $("#title").textContent = "Iniciando o Arasaka Mikoshi...";
+  $("#title").textContent = "Iniciando a IA local...";
   $("#text").textContent = "Ligando o servidor local.";
   await piphin.invoke("retry");
   poll();

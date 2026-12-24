@@ -44,5 +44,5 @@ def crash_hint(returncode, version="?"):
         return ""
     have = f"está na versão {v[0]}.{v[1]}" if v else "não está instalado"
     return (f"O motor não abre porque o Visual C++ do Windows {have}; ele precisa da {MIN_VERSION[0]}.{MIN_VERSION[1]} ou mais nova.\n"
-            f"Instale o pacote oficial da Microsoft, feche o Arasaka Mikoshi e abra de novo:\n{PAGE}\n"
+            f"Instale o pacote oficial da Microsoft, feche a IA local e abra de novo:\n{PAGE}\n"
             f"Ou, no PowerShell: {COMMAND}")

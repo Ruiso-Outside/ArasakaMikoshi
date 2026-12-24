@@ -398,7 +398,7 @@ class ChatRoutes:
         return fid
 
     def mcp_status(self):
-        mcp.MANAGER.sync()  # o Construct pode ter sido instalado depois de a Mikoshi abrir
+        mcp.MANAGER.sync()  # o Construct pode ter sido instalado depois de a IA local abrir
         return {"servers": [x.public() for x in mcp.MANAGER.all()], "roblox_detected": bool(mcp.roblox_bat())}
 
     def checkpoint_dir(self, chat_id, run_id):
@@ -495,7 +495,7 @@ class ChatRoutes:
         if not tools:
             return None
         mods = sorted({(t.get("title") or "").split(":")[0] for _, t in mapping.values() if t.get("title")})
-        note = ("Você está dentro da Arasaka Central e pode usar ferramentas de outros módulos instalados (" + ", ".join(mods) +
+        note = ("Você está dentro da Central e pode usar ferramentas de outros módulos instalados (" + ", ".join(mods) +
                 "). Use-as só quando o pedido envolver esses programas (ex.: criar ou ajustar macros, analisar o hardware do PC). "
                 "Para analisar o PC, leia os dados reais com a ferramenta antes de responder. Depois de usar uma ferramenta, "
                 "explique em linguagem simples o que foi feito ou encontrado. Não invente resultados.")

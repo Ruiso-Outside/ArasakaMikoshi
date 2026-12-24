@@ -1,9 +1,10 @@
-// Arasaka Mikoshi como módulo da Arasaka Central: faz o papel do desktop/main.js do app separado.
+// IA local como módulo da Central: faz o papel do desktop/main.js do app separado.
 // Inicia o servidor Python (o mesmo app/ do app separado), cuida da pergunta rápida (janela extra
 // do Hub), dos atalhos globais, do print da tela e da área de transferência.
 // A configuração e a pasta de dados são as mesmas do app separado (%APPDATA%\LLM Local\config.json).
 const fs = require("fs");
 const path = require("path");
+const { readJson, writeJson } = require("./safe-file");
 const http = require("http");
 const { spawn, spawnSync } = require("child_process");
 
@@ -21,8 +22,8 @@ exports.activate = (ctx) => {
   const DIAG_FILE = path.join(ctx.dataDir, "diagnostico.log");
 
   let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", jarvisHotkey: "Ctrl+Alt+J", quickHideOnBlur: true };
-  try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8").replace(/^\uFEFF/, "")) }; } catch { /* primeira vez */ }
-  const saveConfig = () => { fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); };
+  config = { ...config, ...readJson(CONFIG_FILE, {}) };
+  const saveConfig = () => { writeJson(CONFIG_FILE, config, 2); };
 
   let server = null, serverReady = false, serverError = "", stopping = false, restarts = [];
   let quickPinned = false, quickHiddenAt = 0, quickOpen = false, jarvisOpen = false;
@@ -88,8 +89,8 @@ exports.activate = (ctx) => {
     if (!py) {
       serverError = "python";
       const r = await ctx.host.messageBox({ type: "error", message: "Python não encontrado",
-        detail: IS_WIN ? "O Arasaka Mikoshi precisa do Python 3.10 ou mais novo.\nInstale em python.org marcando a opção \"Add python.exe to PATH\" e abra o módulo de novo."
-          : "O Arasaka Mikoshi precisa do Python 3.10 ou mais novo.\nNo terminal: sudo apt install python3  e abra o módulo de novo.",
+        detail: IS_WIN ? "A IA local precisa do Python 3.10 ou mais novo.\nInstale em python.org marcando a opção \"Add python.exe to PATH\" e abra o módulo de novo."
+          : "A IA local precisa do Python 3.10 ou mais novo.\nNo terminal: sudo apt install python3  e abra o módulo de novo.",
         buttons: IS_WIN ? ["Abrir python.org", "Fechar"] : ["Fechar"] });
       if (IS_WIN && r === 0) ctx.emit("open-url", "https://www.python.org/downloads/");
       return false;
@@ -130,7 +131,7 @@ exports.activate = (ctx) => {
       return ctx.host.messageBox({ type: "error", message: "O servidor interno parou várias vezes.", detail: `Veja o log em:\n${LOG_FILE}` }).catch(() => {});
     }
     restarts.push(Date.now());
-    ctx.host.notify("Arasaka Mikoshi", `O servidor interno parou (código ${code}). Reiniciando...`).catch(() => {});
+    ctx.host.notify("IA local", `O servidor interno parou (código ${code}). Reiniciando...`).catch(() => {});
     await new Promise((r) => setTimeout(r, 1500));
     if (stopping) return;
     if (await startServer()) { diag("servidor reiniciado"); ctx.host.reloadView().catch(() => {}); ctx.host.reloadWindows().catch(() => {}); }
@@ -233,7 +234,7 @@ exports.activate = (ctx) => {
       else { await turnOff(["jarvisHotkey"]); if (jarvisOpen) await hideJarvis(); }
     }
     // os atalhos precisam do Hub rodando: fechar a janela só o esconde
-    ctx.host.keepAlive(parts.quick || parts.jarvis, "atalhos do Arasaka Mikoshi").catch(() => {});
+    ctx.host.keepAlive(parts.quick || parts.jarvis, "atalhos da IA local").catch(() => {});
     return busy;
   }
   ctx.host.on("hotkey", (acc) => { const key = bound.get(acc); if (key) actions[key]().catch((e) => ctx.log("atalho", e)); });
@@ -254,7 +255,7 @@ exports.activate = (ctx) => {
     if (key === "quickHideOnBlur") { config.quickHideOnBlur = !!value; saveConfig(); }
   });
   ctx.handle("choose-home", async () => {
-    const dirs = await ctx.host.openDialog({ title: "Pasta de dados do Arasaka Mikoshi", properties: ["openDirectory", "createDirectory"], defaultPath: config.homeDir });
+    const dirs = await ctx.host.openDialog({ title: "Pasta de dados da IA local", properties: ["openDirectory", "createDirectory"], defaultPath: config.homeDir });
     const dir = dirs && dirs[0];
     if (!dir || dir === config.homeDir) return null;
     config.homeDir = dir; saveConfig();
@@ -287,7 +288,7 @@ exports.activate = (ctx) => {
   async function afterServer() {
     parts.quick = parts.jarvis = false; // servidor novo: registra de novo o que estiver ligado
     const busy = await applyParts();
-    if (busy.length) ctx.host.notify("Arasaka Mikoshi", `Atalho já em uso por outro programa: ${busy.join(", ")}. Troque em Configurações → App desktop.`).catch(() => {});
+    if (busy.length) ctx.host.notify("IA local", `Atalho já em uso por outro programa: ${busy.join(", ")}. Troque em Configurações → App desktop.`).catch(() => {});
   }
 
   (async () => {
@@ -298,7 +299,7 @@ exports.activate = (ctx) => {
         buttons: ["Usar a pasta padrão", "Escolher outra pasta..."], defaultId: 0, cancelId: 0 });
       let dir = def;
       if (r === 1) {
-        const dirs = await ctx.host.openDialog({ title: "Pasta de dados do Arasaka Mikoshi", properties: ["openDirectory", "createDirectory"], defaultPath: def });
+        const dirs = await ctx.host.openDialog({ title: "Pasta de dados da IA local", properties: ["openDirectory", "createDirectory"], defaultPath: def });
         if (dirs && dirs[0]) dir = dirs[0];
       }
       config.homeDir = dir; saveConfig();

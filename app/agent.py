@@ -24,6 +24,7 @@ import ctxfit
 import mcpdocs
 import promptcache
 import rea
+import safeio
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".idea", ".vs",
@@ -82,7 +83,7 @@ KB_TOOL = _fn("search_knowledge", "Procura trechos relevantes na base de conheci
 
 
 def system_prompt(root, has_image_tool):
-    return f"""Voce e o Codex do Arasaka Mikoshi, um engenheiro de software autonomo trabalhando no computador do usuario.
+    return f"""Voce e o Codex da IA local, um engenheiro de software autonomo trabalhando no computador do usuario.
 
 Ambiente:
 - {'Sistema: Windows. Comandos rodam no PowerShell (use sintaxe do PowerShell, nao bash).' if os.name == 'nt' else 'Sistema: Linux. Comandos rodam no bash (use sintaxe do bash).'}
@@ -123,7 +124,7 @@ def mcp_prompt(servers, has_workspace):
 
 
 def system_prompt_mcp_only():
-    return f"""Voce e o Codex do Arasaka Mikoshi, um agente autonomo trabalhando no computador do usuario.
+    return f"""Voce e o Codex da IA local, um agente autonomo trabalhando no computador do usuario.
 - Sistema: {'Windows' if os.name == 'nt' else 'Linux'}. Data de hoje: {datetime.now():%d/%m/%Y}.
 - Nao ha pasta de projeto neste pedido; voce so tem as ferramentas externas listadas abaixo.
 Como trabalhar: entenda o pedido, consulte o estado atual antes de alterar, execute em passos sem pedir permissao para
@@ -397,9 +398,9 @@ class Checkpoint:
 
     def save(self):
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "manifest.json").write_text(json.dumps({
+        safeio.write_text(self.dir / "manifest.json", json.dumps({
             "workspace": str(self.ws), "created": time.time(), "undone": False,
-            "entries": list(self.entries.values())}, ensure_ascii=False, indent=1), "utf-8")
+            "entries": list(self.entries.values())}, ensure_ascii=False, indent=1))
 
     def summary(self):
         out = []
@@ -444,7 +445,7 @@ def undo_checkpoint(folder):
                 target.unlink()
             done.append({"path": e["path"], "action": "removido"})
     m["undone"] = True
-    (folder / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(folder / "manifest.json", json.dumps(m, ensure_ascii=False, indent=1))
     return done
 
 

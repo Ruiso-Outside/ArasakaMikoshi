@@ -1,10 +1,10 @@
 "use strict";
-// Tradução da interface do Arasaka Mikoshi: Português (original) e mais 11 idiomas.
+// Tradução da interface da IA local: Português (original) e mais 11 idiomas.
 // - Textos fixos são traduzidos automaticamente (inclusive os que aparecem depois, via MutationObserver).
 // - Textos com valores usam t("Texto {nome}", { nome }).
 // - O conteúdo das conversas, código e o que o usuário digita nunca são traduzidos.
 // - English e Español ficam no DICT abaixo; os outros vêm de i18n/<idioma>.js (gerados por i18n/gen.js).
-// - Dentro da Arasaka Central o idioma é o do Hub (piphin.info.lang) e o seletor do app some.
+// - Dentro da Central o idioma é o do Hub (piphin.info.lang) e o seletor do app some.
 
 const LANGS = { "pt-BR": "Português (Brasil)", en: "English", es: "Español", th: "ไทย", zh: "简体中文", ja: "日本語", ko: "한국어",
   id: "Bahasa Indonesia", vi: "Tiếng Việt", fr: "Français", de: "Deutsch", ru: "Русский" };
@@ -793,7 +793,7 @@ const DICT = {
   "Aguardando o modelo do modo carregar...": ["Waiting for the mode's model to load...", "Esperando a que cargue el modelo del modo..."],
   "Não foi possível carregar o modelo do modo.": ["Couldn't load the mode's model.", "No se pudo cargar el modelo del modo."],
   "Integrações": ["Integrations", "Integraciones"],
-  "Use os modelos do Arasaka Mikoshi em outros programas: Visual Studio, VS Code, Unreal Engine, scripts...": ["Use Arasaka Mikoshi models in other programs: Visual Studio, VS Code, Unreal Engine, scripts...", "Usa los modelos de Arasaka Mikoshi en otros programas: Visual Studio, VS Code, Unreal Engine, scripts..."],
+  "Use os modelos da IA local em outros programas: Visual Studio, VS Code, Unreal Engine, scripts...": ["Use IA local models in other programs: Visual Studio, VS Code, Unreal Engine, scripts...", "Usa los modelos de IA local en otros programas: Visual Studio, VS Code, Unreal Engine, scripts..."],
   "API local": ["Local API", "API local"],
   "Ligar a API local": ["Turn on the local API", "Activar la API local"],
   "Porta": ["Port", "Puerto"],
@@ -816,9 +816,9 @@ const DICT = {
   "Disponível nas versões novas do Visual Studio (2026 / 18.x). O Visual Studio 2022 só aceita OpenAI, Anthropic e Google como modelo próprio; nele, use o VS Code ou uma extensão compatível com OpenAI.": ["Available in newer Visual Studio versions (2026 / 18.x). Visual Studio 2022 only accepts OpenAI, Anthropic and Google as your own model; there, use VS Code or an OpenAI-compatible extension.", "Disponible en las versiones nuevas de Visual Studio (2026 / 18.x). Visual Studio 2022 solo acepta OpenAI, Anthropic y Google como modelo propio; ahí usa VS Code o una extensión compatible con OpenAI."],
   "No Copilot Chat, abra o seletor de modelo → Manage Models e escolha Ollama.": ["In Copilot Chat, open the model picker → Manage Models and choose Ollama.", "En Copilot Chat, abre el selector de modelo → Manage Models y elige Ollama."],
   "Se pedir o endereço, use": ["If it asks for the address, use", "Si pide la dirección, usa"],
-  "No modo Agente, só aparecem modelos que suportam ferramentas (o Arasaka Mikoshi informa isso). As sugestões automáticas enquanto você digita continuam sendo do Copilot.": ["In Agent mode, only models that support tools appear (Arasaka Mikoshi reports this). Inline suggestions while typing still come from Copilot.", "En el modo Agente solo aparecen modelos que soportan herramientas (Arasaka Mikoshi lo informa). Las sugerencias automáticas mientras escribes siguen siendo de Copilot."],
+  "No modo Agente, só aparecem modelos que suportam ferramentas (a IA local informa isso). As sugestões automáticas enquanto você digita continuam sendo do Copilot.": ["In Agent mode, only models that support tools appear (IA local reports this). Inline suggestions while typing still come from Copilot.", "En el modo Agente solo aparecen modelos que soportan herramientas (IA local lo informa). Las sugerencias automáticas mientras escribes siguen siendo de Copilot."],
   "Faça um POST HTTP (módulo HTTP do C++ ou um plugin de requisições no Blueprint) para:": ["Send an HTTP POST (C++ HTTP module or a requests plugin in Blueprint) to:", "Haz un POST HTTP (módulo HTTP de C++ o un plugin de peticiones en Blueprint) a:"],
-  "Dica: o Codex do Arasaka Mikoshi também trabalha direto nos arquivos C++ do projeto da Unreal (a pasta Source). Libere a pasta do projeto no modo Codex.": ["Tip: Arasaka Mikoshi's Codex can also work directly on the Unreal project's C++ files (the Source folder). Allow the project folder in Codex mode.", "Consejo: el Codex de Arasaka Mikoshi también trabaja directamente en los archivos C++ del proyecto de Unreal (la carpeta Source). Autoriza la carpeta del proyecto en el modo Codex."],
+  "Dica: o Codex da IA local também trabalha direto nos arquivos C++ do projeto da Unreal (a pasta Source). Libere a pasta do projeto no modo Codex.": ["Tip: IA local's Codex can also work directly on the Unreal project's C++ files (the Source folder). Allow the project folder in Codex mode.", "Consejo: el Codex de IA local también trabaja directamente en los archivos C++ del proyecto de Unreal (la carpeta Source). Autoriza la carpeta del proyecto en el modo Codex."],
   "Gerar uma chave nova? Os programas que usam a chave atual vão precisar da nova.": ["Generate a new key? Programs using the current key will need the new one.", "¿Generar una clave nueva? Los programas que usan la clave actual necesitarán la nueva."],
   // ---- casca nova da janela principal
   "Escolher e carregar o modelo (Ctrl+M)": ["Choose and load the model (Ctrl+M)", "Elegir y cargar el modelo (Ctrl+M)"],

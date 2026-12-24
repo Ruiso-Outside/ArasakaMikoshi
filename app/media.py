@@ -517,7 +517,7 @@ def engine_problem(dest_name, names):
         out = (r.stdout + r.stderr).decode("utf-8", "replace")
         m = re.search(r"version `(GLIBC_[\d.]+)' not found", out)
         if m:
-            msg = f"O motor instalado foi feito para um Linux mais novo (pede {m.group(1)}). Reinstale o motor: a Mikoshi agora escolhe o pacote certo."
+            msg = f"O motor instalado foi feito para um Linux mais novo (pede {m.group(1)}). Reinstale o motor: a IA local agora escolhe o pacote certo."
         elif r.returncode not in (0, 1) and "usage" not in out.lower():
             msg = "O motor não abriu: " + out.strip()[-300:]
     except (OSError, subprocess.TimeoutExpired) as e:

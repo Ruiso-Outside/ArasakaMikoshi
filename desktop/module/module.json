@@ -1,12 +1,12 @@
 {
   "id": "llm-local",
-  "name": "Arasaka Mikoshi",
+  "name": "IA local",
   "version": "0.0.0",
   "description": "IA local no seu PC: chat com anexos, Codex, imagens e pergunta rápida.",
   "main": "backend.js",
   "ui": "web/loading.html",
   "icon": "icons/llm.png",
-  "accent": "#ff0000",
+  "accent": "#2a2fff",
   "minHub": "1.2.0",
   "allowOrigins": [
     "http://127.0.0.1:8765"

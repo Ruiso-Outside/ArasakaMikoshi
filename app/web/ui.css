@@ -195,8 +195,8 @@ body[data-mode="codex"] #sendBtn:not(.stop), body[data-mode="agents"] #sendBtn:n
 .sl-item:hover, .sl-item.sel { background: var(--panel2); }
 
 /* ---- tela inicial: a caixa fica no meio */
-#main.is-empty #messages { flex: 1 1 0; padding: 0; display: flex; }
-#main.is-empty .empty { height: auto; min-height: 100%; width: 100%; justify-content: flex-end; padding: 24px 24px 26px; }
+#main.is-empty #messages { flex: 1 1 0; min-height: min(390px, 58vh); padding: 0; display: flex; }
+#main.is-empty .empty { align-self: flex-start; height: auto; min-height: 100%; width: 100%; justify-content: flex-end; padding: 24px 24px 26px; }
 #main.is-empty #composer { flex: 1.15 1 0; display: flex; flex-direction: column; }
 #main.is-empty .composer-wrap { width: 100%; }
 #main.is-empty .stats-bar { margin-top: auto; padding-top: 12px; }

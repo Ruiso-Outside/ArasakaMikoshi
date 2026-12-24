@@ -1,7 +1,7 @@
 """Integracao do setor Sprites: servidor de verdade, motor de imagem falso (fake_sd.py) e Construct falso.
 
 Confere a conexao automatica com o Arasaka Construct (sem configuracao), a geracao com a LoRA de pixel art,
-o envio ao projeto do Construct e o servidor MCP da propria Mikoshi (POST /mcp)."""
+o envio ao projeto do Construct e o servidor MCP do proprio IA local (POST /mcp)."""
 import base64
 import json
 import os

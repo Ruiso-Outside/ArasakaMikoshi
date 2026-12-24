@@ -24,7 +24,7 @@ import nettls
 import safeio
 
 PROTOCOL = "2025-06-18"
-CLIENT_INFO = {"name": "Arasaka Mikoshi", "version": "1"}
+CLIENT_INFO = {"name": "IA local", "version": "1"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ID_RE = re.compile(r"^[a-z0-9_]{1,20}$")
 PREFIX = "mcp__"
@@ -147,11 +147,11 @@ def hub_server():
     url = os.environ.get("PIPHIN_TOOLS_URL", "")
     if not re.match(r"^http://127\.0\.0\.1:\d+/mcp/[0-9a-f]+$", url):
         return None
-    return {"id": HUB_ID, "name": "Módulos da Arasaka Central", "type": "http", "url": url, "enabled": True,
+    return {"id": HUB_ID, "name": "Módulos da Central", "type": "http", "url": url, "enabled": True,
             "auto_approve": False, "command": "", "args": [], "env": {}, "tools": None, "builtin": True}
 
 
-# Arasaka Construct (antiga Demonic Engine): o editor e um servidor MCP (`demonic-editor [projeto] --mcp`). A Mikoshi
+# Arasaka Construct (antiga Demonic Engine): o editor e um servidor MCP (`demonic-editor [projeto] --mcp`). A IA local
 # acha o editor instalado sozinha e conecta sem configuracao. As preferencias (usar no Codex, confirmacao, ferramentas
 # ligadas, projeto) ficam em mcp.json -> "construct".
 CONSTRUCT_ID = "construct"

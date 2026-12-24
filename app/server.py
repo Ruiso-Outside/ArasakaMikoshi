@@ -926,7 +926,7 @@ class EngineProcess:
             self.notice, self.ctx_requested, self.modalities = "", 0, {}
         self.log.clear()
         self.log.append(f"> strata {' '.join(strata.launch_args(family, model, self.port, context))}")
-        self.log.append("[Arasaka Mikoshi] Na primeira vez o Strata baixa o motor da placa e o modelo (pode levar bastante tempo).")
+        self.log.append("[IA local] Na primeira vez o Strata baixa o motor da placa e o modelo (pode levar bastante tempo).")
 
         def run():
             try:
@@ -982,7 +982,7 @@ class EngineProcess:
             # antes de mexer no contexto: o cache de especialistas e novo no llama.cpp e pode ser ele que nao coube
             try:
                 self.start(model_rel, {**s, "moe_force": "off"}, device, embed, no_mtp=no_mtp, ctx=used or None, kv=self._kv)
-                self.log.append("[Arasaka Mikoshi] O motor fechou com o cache de especialistas (MoE); carregando sem ele.")
+                self.log.append("[IA local] O motor fechou com o cache de especialistas (MoE); carregando sem ele.")
                 diag_log(f"cache de especialistas recusado ao carregar {model_rel}")
                 return
             except (ValueError, OSError):
@@ -995,7 +995,7 @@ class EngineProcess:
                 self.start(model_rel, s, device, embed, no_mtp=no_mtp, ctx=new, kv=self._kv)
                 self.notice = (f"Contexto reduzido de {asked} para {new} tokens para caber na memória da placa de vídeo. "
                                "Para não esperar as tentativas, ajuste em Configurações → Modelo e runtime.")
-                self.log.append(f"[Arasaka Mikoshi] Faltou memória para {used} tokens de contexto; tentando com {new}.")
+                self.log.append(f"[IA local] Faltou memória para {used} tokens de contexto; tentando com {new}.")
                 diag_log(f"contexto reduzido ao carregar {model_rel}: {used} -> {new} (faltou VRAM)")
                 return
             except (ValueError, OSError):
@@ -1005,13 +1005,13 @@ class EngineProcess:
             try:
                 self.start(model_rel, s, device, embed, no_mtp=no_mtp, ctx=used or None, kv="f16")
                 self.notice = "O motor não aceitou o cache de contexto em 8 bits com este modelo; carregado com o normal."
-                self.log.append("[Arasaka Mikoshi] " + self.notice)
+                self.log.append("[IA local] " + self.notice)
                 return
             except (ValueError, OSError):
                 pass
         if proc is self.proc and getattr(self, "mtp", False):
             # o motor nao aceitou o acelerador MTP (versao antiga ou arquivo incompativel): tenta sem ele
-            note = "[Arasaka Mikoshi] O runtime falhou com o speculative decoding; carregando sem ele."
+            note = "[IA local] O runtime falhou com o speculative decoding; carregando sem ele."
             try:
                 self.start(model_rel, s, device, embed, no_mtp=True, ctx=used or None, kv=self._kv)
                 self.log.append(note)
@@ -1590,7 +1590,7 @@ def tune_model(task, rel):
         modelsettings.save(rel, {**saved, **values} or None)
         doc = load_bench()
         doc[rel] = {"at": time.time(), "backend": backend, "version": backs[backend].get("version", ""), "ctx": ctx, "rows": rows, "best": best, "moe": moe}
-        BENCH_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=1), "utf-8")
+        safeio.write_text(BENCH_FILE, json.dumps(doc, ensure_ascii=False, indent=1))
         task["detail"] = f"{best['tg']:.0f} tok/s"
     finally:
         if before and ENGINE_PROC.state == "stopped":
@@ -1687,7 +1687,7 @@ def load_model_info():
 def save_model_info(model_rel, info):
     d = load_model_info()
     d[model_rel] = info
-    MODEL_INFO_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(MODEL_INFO_FILE, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def hf_model_info(repo):
@@ -1733,7 +1733,7 @@ def set_mmproj(model_rel, mm_rel):
         m[model_rel] = mm_rel
     else:
         m.pop(model_rel, None)
-    MMPROJ_FILE.write_text(json.dumps(m, indent=1), "utf-8")
+    safeio.write_text(MMPROJ_FILE, json.dumps(m, indent=1))
 
 
 def mmproj_for(model_rel):
@@ -1794,7 +1794,7 @@ def set_mtp(model_rel, mtp_rel):
         m[model_rel] = mtp_rel
     else:
         m.pop(model_rel, None)
-    MTP_FILE.write_text(json.dumps(m, indent=1), "utf-8")
+    safeio.write_text(MTP_FILE, json.dumps(m, indent=1))
 
 
 ACCEL_NGRAM = "ngram"  # acelerador sem modelo extra: reaproveita trechos que ja apareceram no texto
@@ -2094,7 +2094,7 @@ def build_history(msgs, mod, agent_mode=False, budget=0):
 # ---------------------------------------------------------------- backup das conversas
 
 BACKUP_FORMAT = 1
-BACKUP_APP = "Arasaka Mikoshi"
+BACKUP_APP = "Arasaka Mikoshi"  # marca do formato: nao muda com o nome do app, para os backups antigos continuarem abrindo
 BACKUP_APPS = (BACKUP_APP, "LLM Local")  # backups feitos ate a 1.32.0 dizem "LLM Local"
 
 
@@ -2145,9 +2145,9 @@ def restore_backup(src, with_settings=False):
         try:
             manifest = json.loads(z.read("manifest.json"))
         except (KeyError, ValueError):
-            raise ValueError("Este arquivo nao e um backup do Arasaka Mikoshi.")
+            raise ValueError("Este arquivo nao e um backup da IA local.")
         if manifest.get("app") not in BACKUP_APPS:
-            raise ValueError("Este arquivo nao e um backup do Arasaka Mikoshi.")
+            raise ValueError("Este arquivo nao e um backup da IA local.")
         for name in z.namelist():
             m = re.match(r"^chats/([A-Za-z0-9_-]{1,64})\.json$", name)
             if m:
@@ -2169,7 +2169,7 @@ def restore_backup(src, with_settings=False):
                     updated += 1
                 else:
                     added += 1
-                dest.write_text(json.dumps(chat, ensure_ascii=False, indent=1), "utf-8")
+                safeio.write_text(dest, json.dumps(chat, ensure_ascii=False, indent=1))
                 continue
             m = re.match(r"^uploads/([a-f0-9]{20}\.[a-z0-9]{1,6})$", name)
             if m and not (media.UPLOADS / m.group(1)).exists():
@@ -2188,7 +2188,7 @@ def restore_backup(src, with_settings=False):
                 dest = CGROUPS / f"{m.group(1)}.json"
                 if not dest.exists() or float(g.get("updated") or 0) > float(
                         (json.loads(dest.read_text("utf-8")) if dest.exists() else {}).get("updated") or 0):
-                    dest.write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
+                    safeio.write_text(dest, json.dumps(g, ensure_ascii=False, indent=1))
         if with_settings and "settings.json" in z.namelist():
             try:
                 s = json.loads(z.read("settings.json"))
@@ -2682,7 +2682,7 @@ def main():
     try:
         httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
-        sys.exit(f"A porta {PORT} ja esta em uso (o Arasaka Mikoshi ja esta aberto?).")
+        sys.exit(f"A porta {PORT} ja esta em uso (a IA local ja esta aberta?).")
     httpd.daemon_threads = True
     watch_parent()
     threading.Thread(target=auto_load, daemon=True).start()

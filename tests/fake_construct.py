@@ -1,6 +1,6 @@
 """Arasaka Construct falso para os testes: `fake_construct.py [projeto] --mcp`, MCP por stdio.
 
-Imita as ferramentas do editor que a Mikoshi usa (project_info, write_image, create_sprite, read_file) e grava de
+Imita as ferramentas do editor que a IA local usa (project_info, write_image, create_sprite, read_file) e grava de
 verdade na pasta do projeto, como o demonic-editor.
 """
 import base64
