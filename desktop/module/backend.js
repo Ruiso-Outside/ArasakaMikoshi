@@ -4,6 +4,7 @@
 // A configuração e a pasta de dados são as mesmas do app separado (%APPDATA%\LLM Local\config.json).
 const fs = require("fs");
 const path = require("path");
+const { readJson, writeJson } = require("./safe-file");
 const http = require("http");
 const { spawn, spawnSync } = require("child_process");
 
@@ -21,8 +22,8 @@ exports.activate = (ctx) => {
   const DIAG_FILE = path.join(ctx.dataDir, "diagnostico.log");
 
   let config = { homeDir: "", hotkey: "Ctrl+Shift+Space", voiceHotkey: "Ctrl+Alt+Space", screenHotkey: "Ctrl+Alt+S", jarvisHotkey: "Ctrl+Alt+J", quickHideOnBlur: true };
-  try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8").replace(/^\uFEFF/, "")) }; } catch { /* primeira vez */ }
-  const saveConfig = () => { fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); };
+  config = { ...config, ...readJson(CONFIG_FILE, {}) };
+  const saveConfig = () => { writeJson(CONFIG_FILE, config, 2); };
 
   let server = null, serverReady = false, serverError = "", stopping = false, restarts = [];
   let quickPinned = false, quickHiddenAt = 0, quickOpen = false, jarvisOpen = false;

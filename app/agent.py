@@ -24,6 +24,7 @@ import ctxfit
 import mcpdocs
 import promptcache
 import rea
+import safeio
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".idea", ".vs",
@@ -397,9 +398,9 @@ class Checkpoint:
 
     def save(self):
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "manifest.json").write_text(json.dumps({
+        safeio.write_text(self.dir / "manifest.json", json.dumps({
             "workspace": str(self.ws), "created": time.time(), "undone": False,
-            "entries": list(self.entries.values())}, ensure_ascii=False, indent=1), "utf-8")
+            "entries": list(self.entries.values())}, ensure_ascii=False, indent=1))
 
     def summary(self):
         out = []
@@ -444,7 +445,7 @@ def undo_checkpoint(folder):
                 target.unlink()
             done.append({"path": e["path"], "action": "removido"})
     m["undone"] = True
-    (folder / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(folder / "manifest.json", json.dumps(m, ensure_ascii=False, indent=1))
     return done
 
 

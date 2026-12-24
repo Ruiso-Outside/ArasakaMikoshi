@@ -1590,7 +1590,7 @@ def tune_model(task, rel):
         modelsettings.save(rel, {**saved, **values} or None)
         doc = load_bench()
         doc[rel] = {"at": time.time(), "backend": backend, "version": backs[backend].get("version", ""), "ctx": ctx, "rows": rows, "best": best, "moe": moe}
-        BENCH_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=1), "utf-8")
+        safeio.write_text(BENCH_FILE, json.dumps(doc, ensure_ascii=False, indent=1))
         task["detail"] = f"{best['tg']:.0f} tok/s"
     finally:
         if before and ENGINE_PROC.state == "stopped":
@@ -1687,7 +1687,7 @@ def load_model_info():
 def save_model_info(model_rel, info):
     d = load_model_info()
     d[model_rel] = info
-    MODEL_INFO_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(MODEL_INFO_FILE, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def hf_model_info(repo):
@@ -1733,7 +1733,7 @@ def set_mmproj(model_rel, mm_rel):
         m[model_rel] = mm_rel
     else:
         m.pop(model_rel, None)
-    MMPROJ_FILE.write_text(json.dumps(m, indent=1), "utf-8")
+    safeio.write_text(MMPROJ_FILE, json.dumps(m, indent=1))
 
 
 def mmproj_for(model_rel):
@@ -1794,7 +1794,7 @@ def set_mtp(model_rel, mtp_rel):
         m[model_rel] = mtp_rel
     else:
         m.pop(model_rel, None)
-    MTP_FILE.write_text(json.dumps(m, indent=1), "utf-8")
+    safeio.write_text(MTP_FILE, json.dumps(m, indent=1))
 
 
 ACCEL_NGRAM = "ngram"  # acelerador sem modelo extra: reaproveita trechos que ja apareceram no texto
@@ -2169,7 +2169,7 @@ def restore_backup(src, with_settings=False):
                     updated += 1
                 else:
                     added += 1
-                dest.write_text(json.dumps(chat, ensure_ascii=False, indent=1), "utf-8")
+                safeio.write_text(dest, json.dumps(chat, ensure_ascii=False, indent=1))
                 continue
             m = re.match(r"^uploads/([a-f0-9]{20}\.[a-z0-9]{1,6})$", name)
             if m and not (media.UPLOADS / m.group(1)).exists():
@@ -2188,7 +2188,7 @@ def restore_backup(src, with_settings=False):
                 dest = CGROUPS / f"{m.group(1)}.json"
                 if not dest.exists() or float(g.get("updated") or 0) > float(
                         (json.loads(dest.read_text("utf-8")) if dest.exists() else {}).get("updated") or 0):
-                    dest.write_text(json.dumps(g, ensure_ascii=False, indent=1), "utf-8")
+                    safeio.write_text(dest, json.dumps(g, ensure_ascii=False, indent=1))
         if with_settings and "settings.json" in z.namelist():
             try:
                 s = json.loads(z.read("settings.json"))
