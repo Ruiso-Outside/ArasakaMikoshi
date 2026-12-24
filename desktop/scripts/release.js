@@ -86,7 +86,7 @@ async function publish() {
   if (rel && !rel.draft) fail(`o Release ${TAG} já está publicado`);
 
   git("push", "-q", "origin", "main");
-  if (!git("tag", "--list", TAG)) git("tag", "-a", TAG, "-m", `Arasaka Mikoshi ${TAG}`);
+  if (!git("tag", "--list", TAG)) git("tag", "-a", TAG, "-m", `Oráculo ${TAG}`);
   if (git("rev-parse", TAG + "^{commit}") !== git("rev-parse", "HEAD")) fail(`a tag ${TAG} aponta para outro commit`);
   git("push", "-q", "origin", TAG);
   console.log(`✓ main e ${TAG} enviados`);

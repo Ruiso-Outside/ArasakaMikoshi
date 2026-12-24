@@ -1,7 +1,7 @@
-# Contexto base: Arasaka Mikoshi
+# Contexto base: Oráculo
 
 ## O que é
-App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin LLM; arquivos e pasta de dados ainda se chamam "LLM Local"). Sem conta, sem telemetria, sem nada saindo do PC (exceto downloads que o usuário pede). Repo: github.com/Ruiso-Outside/ArasakaMikoshi. Roda também como módulo (~1 MB) dentro da Arasaka Central, usando o Electron do Hub.
+App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin LLM; arquivos e pasta de dados ainda se chamam "LLM Local"). Sem conta, sem telemetria, sem nada saindo do PC (exceto downloads que o usuário pede). Repo: github.com/Ruiso-Outside/ArasakaMikoshi. Roda também como módulo (~1 MB) dentro da Central, usando o Electron do Hub.
 
 ## Arquitetura (3 camadas)
 1. `desktop/` — Shell Electron (`main.js`): inicia o servidor Python escondido, bandeja, janela principal, "pergunta rápida" (Ctrl+Shift+Espaço), atalhos globais, print/clipboard, atualizações por patch (`app-patch-X.zip` troca só `resources\app` e `resources\server`, sem instalador, por causa do SmartScreen). `desktop/module/backend.js` é o mesmo papel dentro da Central. `desktop/scripts/release.js` publica o Release a partir do PC.
@@ -18,7 +18,7 @@ App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin
 ## Módulos principais (app/)
 - `agent.py` — Codex: `AgentRun` (loop de tool calling com SSE, confirmações via `PENDING`/`SESSION_AUTO`, cancelamento matando o socket), ferramentas de arquivo/comando com sandbox de pasta liberada, checkpoints para desfazer (`Checkpoint`, `undo_checkpoint`), limite de passos com "Continuar" (`LastRuns`), `compact_history` para tarefas longas.
 - `mcp.py` — Cliente MCP (Roblox Studio e outros); descobre e conecta o Arasaka Construct sozinho; servidores embutidos: Central (`PIPHIN_TOOLS_URL`) e Construct.
-- `sprites.py` + `pixel.py` — Pixel art sem bibliotecas (PNG puro): geração com Qwen-Image/Z-Image/SDXL via stable-diffusion.cpp, pós-processamento (fundo, paleta, contorno) e o servidor MCP da Mikoshi em `/mcp`.
+- `sprites.py` + `pixel.py` — Pixel art sem bibliotecas (PNG puro): geração com Qwen-Image/Z-Image/SDXL via stable-diffusion.cpp, pós-processamento (fundo, paleta, contorno) e o servidor MCP do Oráculo em `/mcp`.
 - `parts.py` — partes que o usuário liga e desliga (Configurações → O que carregar, `use_<parte>`): rotas bloqueadas quando a parte está desligada; `server.apply_parts` aplica na hora, `web/parts.js` e `parts.css` escondem os botões (`data-part`), e a bandeja (`/api/tray`) solta janelas e atalhos. Uma função nova que carregue modelo ou abra programa deve entrar aqui.
 - `kb.py` — RAG (índice vetorial + embeddings). `train.py`/`train_worker.py` — fine-tuning LoRA/QLoRA. `media.py` — Whisper, geração de imagem, anexos. `strata.py`, `rea.py`, `websearch.py`, `modelsettings.py`, `catalog.py`, `nettls.py` (HTTPS com certificados do sistema), `promptcache.py` (estabiliza o prompt para o motor reaproveitar cache), `accel.py` (opções de desempenho dos motores; só usa as que aparecem no `--help` do motor instalado).
 - `chat_routes.py` — `proxy_chat` (chat normal com SSE), `run_agent` (Codex), `run_group` (grupos de agentes), busca na web e RAG injetados no prompt.
@@ -29,7 +29,7 @@ App da Piphin Studio para rodar modelos de IA locais no PC (antes chamado Piphin
 ## Convenções de código
 - Python: comentários e nomes sem acento (ex.: "voce", "nao"); strings de UI e mensagens de erro ao usuário COM acento e em PT-BR. Sem dependências externas — se precisar de algo, escreva à mão (ex.: pixel.py lê PNG sem PIL).
 - JS: vanilla, sem build; `const $ = sel => document.querySelector(sel)`; estado global em `S` (app.js); `ls()`/`lsSet()` para localStorage.
-- CSS: `style.css` (base) + `ui.css` (visual atual da janela principal, por cima) com variáveis (`--bg`, `--panel`, `--accent: #7c5cff`...); tema Arasaka em `piphin-theme.css`.
+- CSS: `style.css` (base) + `ui.css` (visual atual da janela principal, por cima) com variáveis (`--bg`, `--panel`, `--accent: #7c5cff`...); cores da lanterna em `piphin-theme.css`.
 - Textos da interface passam por `t()`/`trText()` (i18n.js) — novas frases em PT-BR funcionam sem tradução e caem em inglês.
 
 ## Testes (rodar antes de publicar)

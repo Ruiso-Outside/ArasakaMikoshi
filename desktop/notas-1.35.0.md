@@ -11,5 +11,5 @@ Agora as conversas podem viver dentro de **grupos**: cada grupo guarda um **cont
 
 ## Correções
 
-- Os testes não são mais "contaminados" pelos módulos da Arasaka Central e pelo Construct instalados no PC (agora rodam isolados, como no GitHub Actions).
+- Os testes não são mais "contaminados" pelos módulos da Central e pelo Construct instalados no PC (agora rodam isolados, como no GitHub Actions).
 - `DELETE` com corpo vazio respondia cortando a conexão em vez de devolver a resposta.

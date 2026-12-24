@@ -1,4 +1,4 @@
-"""Setor Sprites da Arasaka Mikoshi: pixel art e folhas de sprites com IA local.
+"""Setor Sprites do Oráculo: pixel art e folhas de sprites com IA local.
 
 Gera com o stable-diffusion.cpp (media.PIXEL_PRESETS: Qwen-Image 2512, Z-Image Turbo ou SDXL, cada um com uma LoRA
 de pixel art), passa pelo pixel.py
@@ -6,7 +6,7 @@ de pixel art), passa pelo pixel.py
 monta a folha: uma linha por direcao (frente, esquerda, direita, costas), uma coluna por variacao.
 
 Tambem envia o resultado para o Arasaka Construct (write_image + create_sprite pelo MCP dele) e expoe as
-ferramentas generate_sprite / pixelate_image como servidor MCP da propria Mikoshi (POST /mcp), para o Claude
+ferramentas generate_sprite / pixelate_image como servidor MCP do proprio Oráculo (POST /mcp), para o Claude
 Code, o Cursor ou outro assistente que mexe no Construct gerar sprites aqui.
 """
 import base64
@@ -103,8 +103,8 @@ def generate(subject, params, gen_for, on_event=None, cancel=None, seed=-1):
 # ---------------------------------------------------------------- Arasaka Construct
 
 def construct_status():
-    """Estado da conexao com o Arasaka Construct (para a barra da Mikoshi e o setor Sprites)."""
-    mcp.MANAGER.sync()  # o editor pode ter sido instalado/aberto depois de a Mikoshi ligar
+    """Estado da conexao com o Arasaka Construct (para a barra do Oráculo e o setor Sprites)."""
+    mcp.MANAGER.sync()  # o editor pode ter sido instalado/aberto depois de o Oráculo ligar
     srv = mcp.MANAGER.get(mcp.CONSTRUCT_ID)
     if not srv:
         return {"installed": False, "state": "ausente", "tools": 0, "project": "", "recent": mcp.construct_recent()}
@@ -123,7 +123,7 @@ def _text(res):
 def construct_call(tool, args, timeout=120):
     srv = mcp.MANAGER.get(mcp.CONSTRUCT_ID)
     if not srv:
-        raise mcp.MCPError("Arasaka Construct não encontrado neste PC. Instale pela Arasaka Central (aba Apps).")
+        raise mcp.MCPError("Arasaka Construct não encontrado neste PC. Instale pela Central (aba Apps).")
     res = srv.call(tool, args, timeout=timeout)
     if res.get("isError"):
         raise mcp.MCPError(_text(res) or f"{tool} falhou")
@@ -138,7 +138,7 @@ def send_to_construct(sheet_id, name, size, cols, rows, views=None, fps=8, folde
     if srv:
         srv.connect()
         if not any(t["name"] == "write_image" for t in srv.tools):
-            raise mcp.MCPError("Este Arasaka Construct é antigo e não recebe imagens pelo MCP. Atualize-o pela Arasaka Central.")
+            raise mcp.MCPError("Este Arasaka Construct é antigo e não recebe imagens pelo MCP. Atualize-o pela Central.")
     if not mcp.construct_project():
         raise mcp.MCPError("Nenhum projeto do Arasaka Construct escolhido. Abra um projeto no editor ou escolha a pasta aqui.")
     png = media.upload_path(sheet_id).read_bytes()
@@ -155,10 +155,10 @@ def send_to_construct(sheet_id, name, size, cols, rows, views=None, fps=8, folde
     return {"path": path, "sprite": f"sprites/{name}.sprite.luau", "log": out}
 
 
-# ---------------------------------------------------------------- servidor MCP da Mikoshi (POST /mcp)
+# ---------------------------------------------------------------- servidor MCP do Oráculo (POST /mcp)
 
 SERVER_INFO = {"name": "arasaka-mikoshi", "version": "1"}
-INSTRUCTIONS = ("Arasaka Mikoshi: IA local no PC. generate_sprite gera pixel art / folhas de sprites com o modelo local "
+INSTRUCTIONS = ("Oráculo: IA local no PC. generate_sprite gera pixel art / folhas de sprites com o modelo local "
                 "(Qwen-Image 2512 20B, Z-Image Turbo ou SDXL, com LoRA de pixel art) e pode gravar direto no projeto aberto do Arasaka Construct; pixelate_image "
                 "transforma uma imagem PNG em sprite (paleta, fundo transparente, 16/32/64 px).")
 
@@ -202,7 +202,7 @@ def _tool_result(res, extra=""):
 
 
 def call_tool(name, args, gen_for, status_fn):
-    """Executa uma ferramenta do servidor MCP da Mikoshi. gen_for: igual a generate(); status_fn() -> dict."""
+    """Executa uma ferramenta do servidor MCP do Oráculo. gen_for: igual a generate(); status_fn() -> dict."""
     args = dict(args or {})
     if args.get("model"):
         args["preset"] = args["model"]

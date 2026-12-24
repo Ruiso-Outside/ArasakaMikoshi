@@ -1,6 +1,6 @@
 # Opcional, só à mão (Actions → Montar → Run workflow): monta e, com "publicar" marcado, publica uma tag já enviada.
 # O caminho normal é publicar do PC (desktop/scripts/release.js), que não gasta créditos do Actions.
-# O arquivo não se chama release.yml de propósito: a Central publicaria a Mikoshi só criando a tag.
+# O arquivo não se chama release.yml de propósito: a Central publicaria o Oráculo só criando a tag.
 name: Montar
 
 on:

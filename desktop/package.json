@@ -13,8 +13,7 @@
     "module": "node scripts/make-module.js",
     "installer": "electron-builder --win --config electron-builder-nsis.json --publish never",
     "release": "node scripts/release.js",
-    "verify-release": "node scripts/release.js --verify",
-    "module-icon": "electron scripts/make-module-icon.js"
+    "verify-release": "node scripts/release.js --verify"
   },
   "build": {
     "appId": "studio.piphin.llmlocal",

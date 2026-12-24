@@ -825,8 +825,8 @@ class ServerTest(unittest.TestCase):
         import zipfile
         with urllib.request.urlopen(self.base + "/api/backup?attachments=0", timeout=30) as r:
             manifest = json.loads(zipfile.ZipFile(io.BytesIO(r.read())).read("manifest.json"))
-        self.assertEqual(manifest["app"], "Arasaka Mikoshi")
-        for app, ok in (("LLM Local", True), ("Arasaka Mikoshi", True), ("Outro App", False)):
+        self.assertEqual(manifest["app"], "Oráculo")
+        for app, ok in (("LLM Local", True), ("Oráculo", True), ("Outro App", False)):
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w") as z:
                 z.writestr("manifest.json", json.dumps({"app": app, "format": 1}))

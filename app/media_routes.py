@@ -1,4 +1,4 @@
-"""Arquivos enviados, backup, geracao de imagens, setor Sprites, servidor MCP da Mikoshi e estudio de treino.
+"""Arquivos enviados, backup, geracao de imagens, setor Sprites, servidor MCP do Oráculo e estudio de treino.
 
 Metodos da classe Handler (server.py), que herda deste mixin. Os nomes do server aparecem como
 S.<nome>: o modulo e consultado na hora da chamada.
@@ -226,7 +226,7 @@ class MediaRoutes:
                     pass
 
     def mikoshi_mcp(self):
-        """Servidor MCP da Mikoshi (HTTP streamable, respostas em JSON): generate_sprite, pixelate_image, sprite_status."""
+        """Servidor MCP do Oráculo (HTTP streamable, respostas em JSON): generate_sprite, pixelate_image, sprite_status."""
         try:  # o Host ja foi conferido em do_POST (DNS rebinding)
             msg = self.body()
         except ValueError:

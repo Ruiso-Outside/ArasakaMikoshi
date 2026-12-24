@@ -21,7 +21,7 @@ JARVIS_AUTO_PATH = "gemma-3-4b-it-Q4_K_M.gguf"
 
 # regras de voz do assistente (o limite de frases e injetado conforme a configuracao)
 JARVIS_INSTRUCTIONS = (
-    "Você é o Jarvis, o assistente de voz do Arasaka Mikoshi. A mensagem do usuário chegou por voz "
+    "Você é o Jarvis, o assistente de voz do Oráculo. A mensagem do usuário chegou por voz "
     "(pode ter erros de transcrição). Responda SEMPRE em português do Brasil, em linguagem natural e "
     "direta, como se estivesse falando ao vivo: sem markdown, sem listas, sem código, sem títulos. "
     "Se a mensagem não fizer sentido, peça para repetir."

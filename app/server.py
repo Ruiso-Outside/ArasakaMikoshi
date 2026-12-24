@@ -926,7 +926,7 @@ class EngineProcess:
             self.notice, self.ctx_requested, self.modalities = "", 0, {}
         self.log.clear()
         self.log.append(f"> strata {' '.join(strata.launch_args(family, model, self.port, context))}")
-        self.log.append("[Arasaka Mikoshi] Na primeira vez o Strata baixa o motor da placa e o modelo (pode levar bastante tempo).")
+        self.log.append("[Oráculo] Na primeira vez o Strata baixa o motor da placa e o modelo (pode levar bastante tempo).")
 
         def run():
             try:
@@ -982,7 +982,7 @@ class EngineProcess:
             # antes de mexer no contexto: o cache de especialistas e novo no llama.cpp e pode ser ele que nao coube
             try:
                 self.start(model_rel, {**s, "moe_force": "off"}, device, embed, no_mtp=no_mtp, ctx=used or None, kv=self._kv)
-                self.log.append("[Arasaka Mikoshi] O motor fechou com o cache de especialistas (MoE); carregando sem ele.")
+                self.log.append("[Oráculo] O motor fechou com o cache de especialistas (MoE); carregando sem ele.")
                 diag_log(f"cache de especialistas recusado ao carregar {model_rel}")
                 return
             except (ValueError, OSError):
@@ -995,7 +995,7 @@ class EngineProcess:
                 self.start(model_rel, s, device, embed, no_mtp=no_mtp, ctx=new, kv=self._kv)
                 self.notice = (f"Contexto reduzido de {asked} para {new} tokens para caber na memória da placa de vídeo. "
                                "Para não esperar as tentativas, ajuste em Configurações → Modelo e runtime.")
-                self.log.append(f"[Arasaka Mikoshi] Faltou memória para {used} tokens de contexto; tentando com {new}.")
+                self.log.append(f"[Oráculo] Faltou memória para {used} tokens de contexto; tentando com {new}.")
                 diag_log(f"contexto reduzido ao carregar {model_rel}: {used} -> {new} (faltou VRAM)")
                 return
             except (ValueError, OSError):
@@ -1005,13 +1005,13 @@ class EngineProcess:
             try:
                 self.start(model_rel, s, device, embed, no_mtp=no_mtp, ctx=used or None, kv="f16")
                 self.notice = "O motor não aceitou o cache de contexto em 8 bits com este modelo; carregado com o normal."
-                self.log.append("[Arasaka Mikoshi] " + self.notice)
+                self.log.append("[Oráculo] " + self.notice)
                 return
             except (ValueError, OSError):
                 pass
         if proc is self.proc and getattr(self, "mtp", False):
             # o motor nao aceitou o acelerador MTP (versao antiga ou arquivo incompativel): tenta sem ele
-            note = "[Arasaka Mikoshi] O runtime falhou com o speculative decoding; carregando sem ele."
+            note = "[Oráculo] O runtime falhou com o speculative decoding; carregando sem ele."
             try:
                 self.start(model_rel, s, device, embed, no_mtp=True, ctx=used or None, kv=self._kv)
                 self.log.append(note)
@@ -2094,7 +2094,7 @@ def build_history(msgs, mod, agent_mode=False, budget=0):
 # ---------------------------------------------------------------- backup das conversas
 
 BACKUP_FORMAT = 1
-BACKUP_APP = "Arasaka Mikoshi"
+BACKUP_APP = "Oráculo"
 BACKUP_APPS = (BACKUP_APP, "LLM Local")  # backups feitos ate a 1.32.0 dizem "LLM Local"
 
 
@@ -2145,9 +2145,9 @@ def restore_backup(src, with_settings=False):
         try:
             manifest = json.loads(z.read("manifest.json"))
         except (KeyError, ValueError):
-            raise ValueError("Este arquivo nao e um backup do Arasaka Mikoshi.")
+            raise ValueError("Este arquivo nao e um backup do Oráculo.")
         if manifest.get("app") not in BACKUP_APPS:
-            raise ValueError("Este arquivo nao e um backup do Arasaka Mikoshi.")
+            raise ValueError("Este arquivo nao e um backup do Oráculo.")
         for name in z.namelist():
             m = re.match(r"^chats/([A-Za-z0-9_-]{1,64})\.json$", name)
             if m:
@@ -2682,7 +2682,7 @@ def main():
     try:
         httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
-        sys.exit(f"A porta {PORT} ja esta em uso (o Arasaka Mikoshi ja esta aberto?).")
+        sys.exit(f"A porta {PORT} ja esta em uso (o Oráculo ja esta aberto?).")
     httpd.daemon_threads = True
     watch_parent()
     threading.Thread(target=auto_load, daemon=True).start()

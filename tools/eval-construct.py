@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Mede o quanto o Codex da Mikoshi sabe usar o Arasaka Construct, com um modelo local de verdade.
+"""Mede o quanto o Codex do Oráculo sabe usar o Arasaka Construct, com um modelo local de verdade.
 
-Sobe a Mikoshi isolada (pasta de dados temporaria; os modelos e o motor por atalho), conectada ao editor do Construct,
+Sobe o Oráculo isolada (pasta de dados temporaria; os modelos e o motor por atalho), conectada ao editor do Construct,
 e para cada tarefa: cria um projeto novo do modelo "cena", pede a tarefa ao Codex (so ferramentas MCP, confirmacoes
 automaticas) e confere o resultado sem depender da IA: o codigo passa no check_code, o jogo roda sem erro e a mudanca
 pedida existe na cena.
@@ -40,7 +40,7 @@ TASKS = {
 
 
 class Construct:
-    """Cliente MCP minimo do editor, para conferir o resultado (independente da Mikoshi)."""
+    """Cliente MCP minimo do editor, para conferir o resultado (independente do Oráculo)."""
 
     def __init__(self, editor, project):
         self.p = subprocess.Popen([editor, str(project), "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -159,7 +159,7 @@ def run_agent(base, text, timeout=900):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--home", required=True, help="pasta de dados da Mikoshi com models/ e engine/")
+    ap.add_argument("--home", required=True, help="pasta de dados do Oráculo com models/ e engine/")
     ap.add_argument("--model", required=True)
     ap.add_argument("--editor", required=True)
     ap.add_argument("--tasks", default=",".join(TASKS))

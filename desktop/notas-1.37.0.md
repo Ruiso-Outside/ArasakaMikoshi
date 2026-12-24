@@ -4,7 +4,7 @@ Versão de manutenção: conserta duas regressões que afetavam a conexão com o
 
 ### Arasaka Construct
 - **A conexão não cai mais sozinha**: salvar as ferramentas MCP (Configurações → Ferramentas MCP), ou um sync em segundo plano, derrubava o Construct e tudo que dependia dele (Codex com as ferramentas do editor, envio de sprites, status na barra). Agora os servidores embutidos (Construct e módulos da Central) são mantidos no que você salva — eles só saem de cena quando o editor é realmente desinstalado.
-- O status do Construct na tela é atualizado na hora: se o editor foi instalado ou aberto depois de a Mikoshi ligar, ele aparece sem precisar reiniciar.
+- O status do Construct na tela é atualizado na hora: se o editor foi instalado ou aberto depois de o Oráculo ligar, ele aparece sem precisar reiniciar.
 
 ### Modo Agentes (subagentes e pipes)
 - **As ferramentas MCP voltaram a funcionar nos subagentes**: antes, qualquer ferramenta MCP num agente terminava em "Ferramenta desconhecida" — agora o laço de ferramentas executa as chamadas MCP de verdade (inclusive quando a ferramenta devolve uma imagem).

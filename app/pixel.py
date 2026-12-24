@@ -1,4 +1,4 @@
-"""Pixel art da Arasaka Mikoshi: transforma uma imagem gerada (ou enviada) em sprite de verdade.
+"""Pixel art do Oráculo: transforma uma imagem gerada (ou enviada) em sprite de verdade.
 
 Sem dependencias externas (so a biblioteca padrao): le e grava PNG, tira o fundo, recorta o personagem,
 reduz para 16/32/64/128 px escolhendo a cor dominante de cada bloco (sem borrar), reduz a paleta (corte

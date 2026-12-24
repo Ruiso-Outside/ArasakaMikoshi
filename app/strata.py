@@ -1,10 +1,10 @@
 """Strata (github.com/Niko1221/Strata) como motor alternativo ao llama.cpp.
 
 O Strata tem motor e servidor proprios (API compativel com a OpenAI, /health e /props como o llama-server) e pacotes
-de modelo proprios (Qwen3.8-Flash-Next, Qwen3.6-35B-A3B). O Mikoshi:
+de modelo proprios (Qwen3.8-Flash-Next, Qwen3.6-35B-A3B). O Oráculo:
 - instala o Strata Terminal pelo instalador oficial (install.ps1 / install.sh da ultima versao, que confere a
   assinatura do pacote e nao pede administrador);
-- inicia o modelo com `strata launch ... --yes --no-tui --output json`, na porta do motor do Mikoshi e so em
+- inicia o modelo com `strata launch ... --yes --no-tui --output json`, na porta do motor do Oráculo e so em
   127.0.0.1: o chat, os agentes e o Codex passam a falar com o Strata sem mudar nada;
 - para com `strata launch --stop`.
 O proprio `strata launch` baixa o motor certo para a placa e o modelo (dezenas de GB na primeira vez).
