@@ -16,6 +16,7 @@ import shutil
 import threading
 import time
 import uuid
+import safeio
 from pathlib import Path
 
 ROOT = None
@@ -56,7 +57,7 @@ def load_meta(kid):
 
 
 def save_meta(meta):
-    _meta_path(meta["id"]).write_text(json.dumps(meta, ensure_ascii=False, indent=1), "utf-8")
+    safeio.write_text(_meta_path(meta["id"]), json.dumps(meta, ensure_ascii=False, indent=1))
 
 
 def list_kbs():
@@ -172,7 +173,7 @@ def store_file(kid, path, mtime, size, text, embed_fn, cancel=None):
         vectors += [_normalize(v) for v in embed_fn([c[2] for c in chunks[i:i + 16]])]
     rec = {"path": str(path), "mtime": mtime, "size": size, "chunks": [{"a": a, "b": b, "t": t} for a, b, t in chunks],
            "vecs": _pack(vectors)}
-    (_dir(kid) / "files" / f"{_file_key(path)}.json").write_text(json.dumps(rec, ensure_ascii=False), "utf-8")
+    safeio.write_text(_dir(kid) / "files" / f"{_file_key(path)}.json", json.dumps(rec, ensure_ascii=False))
     return len(chunks)
 
 

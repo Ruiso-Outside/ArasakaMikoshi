@@ -15,7 +15,7 @@ fs.mkdirSync(path.join(stage, "icons"), { recursive: true });
 const manifest = JSON.parse(fs.readFileSync(path.join(desk, "module", "module.json"), "utf8"));
 manifest.version = pkg.version;
 fs.writeFileSync(path.join(stage, "module.json"), JSON.stringify(manifest, null, 2));
-fs.copyFileSync(path.join(desk, "module", "backend.js"), path.join(stage, "backend.js"));
+for (const f of ["backend.js", "safe-file.js"]) fs.copyFileSync(path.join(desk, "module", f), path.join(stage, f));
 fs.cpSync(path.join(desk, "module", "web"), path.join(stage, "web"), { recursive: true });
 // traduções da tela de carregamento e dos avisos do Windows (o Hub aplica); source.jsonl e config.json ficam de fora
 fs.cpSync(path.join(desk, "module", "i18n"), path.join(stage, "i18n"), { recursive: true, filter: (src) => !/\.jsonl$|config\.json$/.test(src) });

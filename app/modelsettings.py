@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+import safeio
+
 FILE = None
 LOAD_KEYS = ("ctx_size", "gpu_layers", "kv_cache", "ubatch", "moe_mode")
 KV_TYPES = ("f16", "q8_0")  # cache do contexto: normal ou 8 bits
@@ -54,7 +56,7 @@ def save(rel, values):
             d[rel] = clean
         else:
             d.pop(rel, None)
-    FILE.write_text(json.dumps(d, indent=1), "utf-8")
+    safeio.write_text(FILE, json.dumps(d, indent=1))
     return d.get(rel, {})
 
 
